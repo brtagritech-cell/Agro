@@ -341,7 +341,7 @@ function App() {
       
       {/* Premium Header Nav Bar */}
       <header className="sticky top-0 z-30 bg-white/80 backdrop-blur-md border-b border-slate-200/50 w-full">
-        <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 py-2.5 sm:py-3 flex items-center justify-between gap-3">
+        <div className={`${activeTab === 'ledger' ? 'max-w-full' : 'max-w-7xl'} mx-auto px-3 sm:px-6 lg:px-8 py-2.5 sm:py-3 flex items-center justify-between gap-3`}>
           {/* Logo Brand */}
           <div className="flex items-center gap-2 sm:gap-3 shrink-0">
             <div className="h-8 w-8 sm:h-9 sm:w-9 rounded-xl bg-red-600 flex items-center justify-center text-white shadow-md shadow-red-600/20">
@@ -436,7 +436,7 @@ function App() {
       </header>
 
       {/* Main Workspace with extra bottom padding on mobile for the bottom navigation bar */}
-      <main className="flex-grow max-w-7xl w-full mx-auto px-2.5 sm:px-6 lg:px-8 py-3 sm:py-6 lg:py-8 pb-32 sm:pb-8">
+      <main className={`flex-grow ${activeTab === 'ledger' ? 'max-w-full px-2.5 sm:px-5 lg:px-6' : 'max-w-7xl px-2.5 sm:px-6 lg:px-8'} w-full mx-auto py-3 sm:py-6 lg:py-8 pb-32 sm:pb-8`}>
         {activeTab === 'dashboard' ? (
           <OwnerDashboard
             transactions={transactions}
@@ -523,7 +523,7 @@ function App() {
 
       {/* Footer (Desktop / Tablet) */}
       <footer className="hidden sm:block bg-white border-t border-slate-100 py-3 sm:py-4 px-4 text-center text-[10px] sm:text-xs text-slate-400 break-words">
-        <div className="max-w-7xl mx-auto">
+        <div className={`${activeTab === 'ledger' ? 'max-w-full' : 'max-w-7xl'} mx-auto`}>
           <p>&copy; {new Date().getFullYear()} AgroSync agricultural logistics. Active route: <code className="bg-slate-50 px-1.5 py-0.5 rounded font-mono font-semibold">{getCurrentSubUrl()}</code></p>
         </div>
       </footer>

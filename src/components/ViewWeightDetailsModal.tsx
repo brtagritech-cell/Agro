@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { createPortal } from 'react-dom';
 import { X, Scale, Info, Printer, User, Snowflake, Camera, Eye } from 'lucide-react';
 import type { Transaction } from '../services/sheetService';
 import { getCurrentTenant } from '../services/sheetService';
@@ -79,28 +80,31 @@ export const ViewWeightDetailsModal: React.FC<ViewWeightDetailsModalProps> = ({
   return (
     <>
       {/* Print Specific CSS to isolate the slip cleanly (Only enabled when allowPrint is true) */}
-      {allowPrint && (
+      {allowPrint && createPortal(
         <>
           <style>{`
             @media print {
-              body * {
-                visibility: hidden !important;
+              html, body {
+                height: auto !important;
+                min-height: 0 !important;
+                margin: 0 !important;
+                padding: 0 !important;
+                background: white !important;
+                overflow: visible !important;
               }
-              #printable-weight-slip, #printable-weight-slip * {
-                visibility: visible !important;
+              body > *:not(#printable-weight-slip) {
+                display: none !important;
               }
               #printable-weight-slip {
-                position: absolute !important;
-                left: 0 !important;
-                top: 0 !important;
+                position: static !important;
                 width: 100% !important;
                 display: block !important;
-                padding: 24px !important;
+                padding: 16px !important;
                 background: white !important;
                 color: black !important;
               }
-              .no-print {
-                display: none !important;
+              @page {
+                margin: 10mm;
               }
             }
           `}</style>
@@ -174,7 +178,8 @@ export const ViewWeightDetailsModal: React.FC<ViewWeightDetailsModalProps> = ({
               <span>Printed on: {new Date().toLocaleString()}</span>
             </div>
           </div>
-        </>
+        </>,
+        document.body
       )}
 
       {/* Screen Interactive Modal */}
@@ -250,14 +255,15 @@ export const ViewWeightDetailsModal: React.FC<ViewWeightDetailsModalProps> = ({
                 <div>Owner Bags: <span className="text-slate-900 font-bold font-mono">{totalBags} Bags</span></div>
                 <div>Owner Rate: <span className="text-slate-900 font-bold font-mono">{formatINR(transaction.rate)}</span></div>
                 <div>Sub-User Rate: <span className="text-slate-900 font-bold font-mono">{transaction.subUserRate !== undefined && transaction.subUserRate !== null && transaction.subUserRate > 0 ? formatINR(transaction.subUserRate) : <span className="text-slate-400 font-sans italic font-normal">Pending</span>}</span></div>
-                <div className="truncate flex items-center gap-1">
-                  <span>Logged:</span>
-                  <span className="text-indigo-800 font-bold font-mono bg-indigo-50 px-1.5 py-0.2 rounded border border-indigo-200 inline-flex items-center gap-0.5 text-[10px] sm:text-[11px]">
-                    <User className="h-2.5 w-2.5 text-indigo-600" />
-                    {transaction.subUserName || 'Pending'}
-                  </span>
+                <div>
+                  Net Weight:{' '}
+                  {bagWeights.length > 0 || (transaction.netWeight !== undefined && transaction.netWeight !== null && transaction.netWeight > 0) ? (
+                    <span className="text-emerald-800 font-bold font-mono">{netWeight.toFixed(3)} kg</span>
+                  ) : (
+                    <span className="text-slate-400 font-sans italic font-normal">Pending</span>
+                  )}
                 </div>
-                <div className="col-span-2 flex items-center gap-1.5">
+                <div className="flex items-center gap-1.5 flex-wrap">
                   <span>Storage:</span>
                   {transaction.storageType === 'AC' ? (
                     <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md font-bold text-[10px] sm:text-[11px] bg-cyan-100 text-cyan-900 border border-cyan-300">
@@ -269,6 +275,13 @@ export const ViewWeightDetailsModal: React.FC<ViewWeightDetailsModalProps> = ({
                       NON AC
                     </span>
                   )}
+                </div>
+                <div className="truncate flex items-center gap-1">
+                  <span>Logged:</span>
+                  <span className="text-indigo-800 font-bold font-mono bg-indigo-50 px-1.5 py-0.2 rounded border border-indigo-200 inline-flex items-center gap-0.5 text-[10px] sm:text-[11px]">
+                    <User className="h-2.5 w-2.5 text-indigo-600" />
+                    {transaction.subUserName || 'Pending'}
+                  </span>
                 </div>
                 {transaction.rateReason && (
                   <div className="col-span-2 text-rose-700 font-semibold bg-rose-50 px-2 py-0.5 rounded border border-rose-100 text-[10px] sm:text-[11px] truncate">

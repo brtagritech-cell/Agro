@@ -1,4 +1,5 @@
 import React, { useState, useMemo } from 'react';
+import { createPortal } from 'react-dom';
 import { 
   Search, 
   Filter, 
@@ -217,12 +218,62 @@ export const MasterDataGrid: React.FC<MasterDataGridProps> = ({
     return matchesSearch && matchesMark && matchesDate && matchesSubUser;
   });
 
+  const taram = currentTenant?.taram ?? 1.100;
+
+  // Helper to get net weight in kg for a transaction (matches ViewWeightDetailsModal calculation)
+  const getTxNetWeightKg = (tx: Transaction): number | null => {
+    const hasWeightText = Boolean(tx.weight && tx.weight.trim());
+    const hasGross = tx.grossWeight !== undefined && tx.grossWeight !== null && !isNaN(tx.grossWeight) && tx.grossWeight > 0;
+    const hasNet = tx.netWeight !== undefined && tx.netWeight !== null && !isNaN(tx.netWeight) && tx.netWeight > 0;
+
+    if (!hasWeightText && !hasGross && !hasNet) {
+      return null;
+    }
+
+    if (tx.netWeight !== undefined && tx.netWeight !== null && !isNaN(tx.netWeight) && (tx.netWeight > 0 || hasWeightText || hasGross)) {
+      return tx.netWeight;
+    }
+
+    let bagCount = tx.bags || 0;
+    let gross = 0;
+
+    if (hasWeightText) {
+      const match = tx.weight.match(/\[(.*?)\]/);
+      if (match && match[1]) {
+        const weights = match[1].split(',').map(s => s.trim()).filter(Boolean);
+        if (weights.length > 0) {
+          bagCount = weights.length;
+          gross = weights.reduce((sum, w) => sum + (parseFloat(w) || 0), 0);
+        }
+      }
+      if (gross <= 0) {
+        const raw = tx.weight.split('[')[0].replace(/[^\d.]/g, '');
+        const parsed = parseFloat(raw);
+        if (!isNaN(parsed)) gross = parsed;
+      }
+    }
+
+    if (gross <= 0 && hasGross) {
+      gross = tx.grossWeight!;
+    }
+
+    const tare = tx.bagsWeight !== undefined && tx.bagsWeight !== null && !isNaN(tx.bagsWeight)
+      ? tx.bagsWeight
+      : (bagCount * taram);
+
+    return Math.max(0, gross - tare);
+  };
+
   // Calculate Metrics (Total Value only consolidates verified/completed sub-user transactions)
   const totalTransactions = filteredTransactions.length;
+  const totalLots = filteredTransactions.length;
   const totalBags = filteredTransactions.reduce((sum, tx) => sum + tx.bags, 0);
   const consolidatedValue = filteredTransactions
     .filter(tx => !isSubUserPending(tx))
     .reduce((sum, tx) => sum + (tx.totalValue || 0), 0);
+  const weighedCount = filteredTransactions.filter(tx => getTxNetWeightKg(tx) !== null).length;
+  const pendingWeightCount = totalLots - weighedCount;
+  const totalWeightKg = filteredTransactions.reduce((sum, tx) => sum + (getTxNetWeightKg(tx) ?? 0), 0);
 
 
 
@@ -333,8 +384,8 @@ export const MasterDataGrid: React.FC<MasterDataGridProps> = ({
         </div>
       </div>
 
-      {/* Sticky Filter Panel */}
-      <div className="sticky top-14 sm:top-16 z-20 bg-white p-3 sm:p-4 rounded-2xl shadow-soft border border-slate-100/80 backdrop-blur-md space-y-3">
+      {/* Filter Panel (scrollable on mobile/tablet so lot cards aren't covered; sticky on desktop) */}
+      <div className="relative lg:sticky lg:top-16 z-20 bg-white p-3 sm:p-4 rounded-2xl shadow-soft border border-slate-100/80 backdrop-blur-md space-y-3">
         {/* Row 1: Search, Mark Filter, and Print Ledger Action */}
         <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 sm:gap-3">
           {/* Search Input */}
@@ -616,20 +667,99 @@ export const MasterDataGrid: React.FC<MasterDataGridProps> = ({
               This Month
             </button>
             {(startDate || endDate) && (
-              <button
-                type="button"
-                onClick={() => {
-                  setStartDate('');
-                  setEndDate('');
-                }}
-                className="px-2.5 py-1.5 bg-rose-50 hover:bg-rose-100 text-rose-700 rounded-lg text-xs font-semibold transition-all cursor-pointer flex items-center gap-1"
-                title="Reset Date Range"
-              >
-                <span>Clear Date</span>
-              </button>
+              <>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setStartDate('');
+                    setEndDate('');
+                  }}
+                  className="px-2.5 py-1.5 bg-rose-50 hover:bg-rose-100 text-rose-700 rounded-lg text-xs font-semibold transition-all cursor-pointer flex items-center gap-1"
+                  title="Reset Date Range"
+                >
+                  <span>Clear Date</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={handlePrintLedger}
+                  className="px-2.5 py-1.5 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200/80 rounded-lg text-xs font-semibold transition-all cursor-pointer flex items-center gap-1"
+                  title="Print Selected Date Range Ledger"
+                >
+                  <Printer className="h-3.5 w-3.5 text-indigo-600" />
+                  <span>Print</span>
+                </button>
+              </>
             )}
           </div>
         </div>
+
+        {/* Date Range Selection Summary (Shown when a date range is selected) */}
+        {(startDate || endDate) && (
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-2 pt-2.5 border-t border-slate-100">
+            <div className="flex items-center gap-2.5 px-3 py-2 rounded-xl bg-slate-50 border border-slate-200/70">
+              <div className="h-7 w-7 rounded-lg bg-emerald-100 text-emerald-700 flex items-center justify-center shrink-0">
+                <Hash className="h-3.5 w-3.5" />
+              </div>
+              <div className="min-w-0">
+                <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block leading-tight">Total Bags</span>
+                <span className="text-xs sm:text-sm font-bold font-mono text-slate-800 block truncate">
+                  {totalBags.toLocaleString()}
+                </span>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2.5 px-3 py-2 rounded-xl bg-emerald-50/60 border border-emerald-200/70">
+              <div className="h-7 w-7 rounded-lg bg-amber-100 text-amber-700 flex items-center justify-center shrink-0">
+                <IndianRupee className="h-3.5 w-3.5" />
+              </div>
+              <div className="min-w-0">
+                <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block leading-tight">Total Value</span>
+                <span className="text-xs sm:text-sm font-bold font-mono text-emerald-700 block truncate">
+                  {formatINR(consolidatedValue)}
+                </span>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2.5 px-3 py-2 rounded-xl bg-indigo-50/50 border border-indigo-200/70">
+              <div className="h-7 w-7 rounded-lg bg-indigo-100 text-indigo-700 flex items-center justify-center shrink-0">
+                <Layers className="h-3.5 w-3.5" />
+              </div>
+              <div className="min-w-0">
+                <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block leading-tight">Total Lots</span>
+                <span className="text-xs sm:text-sm font-bold font-mono text-slate-800 block truncate">
+                  {totalLots.toLocaleString()} {totalLots === 1 ? 'Lot' : 'Lots'}
+                </span>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2.5 px-3 py-2 rounded-xl bg-sky-50/50 border border-sky-200/70">
+              <div className="h-7 w-7 rounded-lg bg-sky-100 text-sky-700 flex items-center justify-center shrink-0">
+                <Scale className="h-3.5 w-3.5" />
+              </div>
+              <div className="min-w-0">
+                <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block leading-tight">Total Weight Status</span>
+                <div className="flex items-center gap-1.5 flex-wrap">
+                  <span className="text-xs sm:text-sm font-bold font-mono text-emerald-800 truncate">
+                    {totalWeightKg > 0
+                      ? `${totalWeightKg.toLocaleString('en-IN', { minimumFractionDigits: 3, maximumFractionDigits: 3 })} kg`
+                      : 'Pending'}
+                  </span>
+                  {totalLots > 0 && (
+                    <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded font-mono ${
+                      pendingWeightCount > 0
+                        ? 'bg-amber-100 text-amber-800'
+                        : 'bg-emerald-100 text-emerald-800'
+                    }`}>
+                      {pendingWeightCount > 0
+                        ? `${weighedCount}/${totalLots} weighed • ${pendingWeightCount} pending`
+                        : `${weighedCount}/${totalLots} weighed`}
+                    </span>
+                  )}
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
 
         {/* Sub-User Fast Filter Chips */}
         <div className="flex items-center gap-2 overflow-x-auto pt-2 pb-0.5 no-scrollbar border-t border-slate-100">
@@ -788,12 +918,14 @@ export const MasterDataGrid: React.FC<MasterDataGridProps> = ({
                       </span>
                     </div>
                     <div>
-                      <span className="text-[9px] text-slate-400 font-bold uppercase block">Logged Weight</span>
+                      <span className="text-[9px] text-slate-400 font-bold uppercase block">Logged Net Weight</span>
                       <span className="font-mono font-bold text-slate-800">
-                        {tx.weight 
-                          ? tx.weight.split('[')[0].trim() 
-                          : <span className="text-amber-600 font-sans italic text-xs">Pending</span>
-                        }
+                        {(() => {
+                          const netKg = getTxNetWeightKg(tx);
+                          return netKg !== null
+                            ? `${netKg.toFixed(3)} kg`
+                            : <span className="text-amber-600 font-sans italic text-xs">Pending</span>;
+                        })()}
                       </span>
                     </div>
                   </div>
@@ -853,32 +985,32 @@ export const MasterDataGrid: React.FC<MasterDataGridProps> = ({
               <table className="w-full border-collapse text-left">
                 <thead className="bg-slate-50 text-[11px] xl:text-xs font-semibold text-slate-500 uppercase tracking-wider sticky top-0 z-1 whitespace-nowrap">
                   <tr>
-                    <th className="py-3.5 px-3 border-b border-slate-100">Transaction ID</th>
-                    <th className="py-3.5 px-3 border-b border-slate-100">Date</th>
-                    <th className="py-3.5 px-3 border-b border-slate-100 text-right">Bags</th>
-                    <th className="py-3.5 px-3 border-b border-slate-100 text-right">Owner Rate</th>
-                    <th className="py-3.5 px-3 border-b border-slate-100 text-right">Total Value</th>
+                    <th className="py-3.5 px-2.5 xl:px-3 border-b border-slate-100">Transaction ID</th>
+                    <th className="py-3.5 px-2.5 xl:px-3 border-b border-slate-100">Date</th>
+                    <th className="py-3.5 px-2.5 xl:px-3 border-b border-slate-100 text-right">Bags</th>
+                    <th className="py-3.5 px-2.5 xl:px-3 border-b border-slate-100 text-right">Owner Rate</th>
+                    <th className="py-3.5 px-2.5 xl:px-3 border-b border-slate-100 text-right">Total Value</th>
                     
                     {/* Dedicated Sub-User Details Separately Columns */}
-                    <th className="py-3.5 px-3.5 border-b border-indigo-200 bg-indigo-50/80 text-indigo-950 font-bold">
+                    <th className="py-3.5 px-2.5 xl:px-3 border-b border-indigo-200 bg-indigo-50/80 text-indigo-950 font-bold">
                       <span className="flex items-center gap-1">
                         <User className="h-3.5 w-3.5 text-indigo-600" />
                         Sub-User (Logged By)
                       </span>
                     </th>
-                    <th className="py-3.5 px-3 border-b border-indigo-200 bg-indigo-50/80 text-indigo-950 text-center font-bold">Sub-User Lot</th>
-                    <th className="py-3.5 px-3 border-b border-indigo-200 bg-indigo-50/80 text-indigo-950 font-bold">Sub-User Agent</th>
-                    <th className="py-3.5 px-3 border-b border-indigo-200 bg-indigo-50/80 text-indigo-950 text-center font-bold">Sub-User Mark</th>
-                    <th className="py-3.5 px-3 border-b border-indigo-200 bg-indigo-50/80 text-indigo-950 text-right font-bold">Sub-User Rate</th>
-                    <th className="py-3.5 px-3 border-b border-indigo-200 bg-indigo-50/80 text-indigo-950 text-center font-bold">Weight Status</th>
+                    <th className="py-3.5 px-2.5 xl:px-3 border-b border-indigo-200 bg-indigo-50/80 text-indigo-950 text-center font-bold">Sub-User Lot</th>
+                    <th className="py-3.5 px-2.5 xl:px-3 border-b border-indigo-200 bg-indigo-50/80 text-indigo-950 font-bold">Sub-User Agent</th>
+                    <th className="py-3.5 px-2.5 xl:px-3 border-b border-indigo-200 bg-indigo-50/80 text-indigo-950 text-center font-bold">Sub-User Mark</th>
+                    <th className="py-3.5 px-2.5 xl:px-3 border-b border-indigo-200 bg-indigo-50/80 text-indigo-950 text-right font-bold">Sub-User Rate</th>
+                    <th className="py-3.5 px-2.5 xl:px-3 border-b border-indigo-200 bg-indigo-50/80 text-indigo-950 text-center font-bold">Weight Status</th>
 
-                    <th className="py-3.5 px-4 border-b border-slate-100 text-center">Actions</th>
+                    <th className="py-3.5 px-2.5 xl:px-3 border-b border-slate-100 text-center">Actions</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 text-xs xl:text-sm font-medium text-slate-700">
                   {filteredTransactions.map((tx) => (
                     <tr key={tx.transactionId} className="hover:bg-slate-50/60 transition-colors">
-                      <td className="py-3.5 px-3 font-mono text-slate-800 select-all whitespace-nowrap">
+                      <td className="py-3.5 px-2.5 xl:px-3 font-mono text-slate-800 select-all whitespace-nowrap">
                         <div className="flex flex-col gap-0.5">
                           <span>{tx.transactionId}</span>
                           {tx.storageType === 'AC' && (
@@ -889,15 +1021,15 @@ export const MasterDataGrid: React.FC<MasterDataGridProps> = ({
                           )}
                         </div>
                       </td>
-                      <td className="py-3.5 px-3 font-mono text-slate-500 whitespace-nowrap">{tx.date}</td>
-                      <td className="py-3.5 px-3 text-right font-mono text-slate-900 whitespace-nowrap">{tx.bags.toLocaleString()}</td>
-                      <td className="py-3.5 px-3 text-right font-mono text-slate-600 whitespace-nowrap">{formatINR(tx.rate)}</td>
-                      <td className="py-3.5 px-3 text-right font-mono text-emerald-700 font-bold whitespace-nowrap">
+                      <td className="py-3.5 px-2.5 xl:px-3 font-mono text-slate-500 whitespace-nowrap">{tx.date}</td>
+                      <td className="py-3.5 px-2.5 xl:px-3 text-right font-mono text-slate-900 whitespace-nowrap">{tx.bags.toLocaleString()}</td>
+                      <td className="py-3.5 px-2.5 xl:px-3 text-right font-mono text-slate-600 whitespace-nowrap">{formatINR(tx.rate)}</td>
+                      <td className="py-3.5 px-2.5 xl:px-3 text-right font-mono text-emerald-700 font-bold whitespace-nowrap">
                         {isSubUserPending(tx) ? '' : formatINR(tx.totalValue)}
                       </td>
 
                       {/* Sub-User Details Columns */}
-                      <td className="py-3.5 px-3.5 bg-indigo-50/20 whitespace-nowrap">
+                      <td className="py-3.5 px-2.5 xl:px-3 bg-indigo-50/20 whitespace-nowrap">
                         {tx.subUserName ? (
                           <span className="inline-flex items-center gap-1.5 font-bold text-indigo-700 bg-indigo-50 border border-indigo-200 px-2.5 py-1 rounded-lg text-xs">
                             <User className="h-3 w-3 text-indigo-600" />
@@ -909,37 +1041,40 @@ export const MasterDataGrid: React.FC<MasterDataGridProps> = ({
                           </span>
                         )}
                       </td>
-                      <td className="py-3.5 px-3 bg-indigo-50/20 text-center font-mono font-bold text-slate-800 whitespace-nowrap">
+                      <td className="py-3.5 px-2.5 xl:px-3 bg-indigo-50/20 text-center font-mono font-bold text-slate-800 whitespace-nowrap">
                         <span className="bg-slate-100 px-2 py-0.5 rounded text-xs">Lot {tx.lot}</span>
                       </td>
-                      <td className="py-3.5 px-3 bg-indigo-50/20 text-slate-900 font-semibold whitespace-nowrap">
+                      <td className="py-3.5 px-2.5 xl:px-3 bg-indigo-50/20 text-slate-900 font-semibold whitespace-nowrap">
                         {tx.agent}
                       </td>
-                      <td className="py-3.5 px-3 bg-indigo-50/20 text-center whitespace-nowrap">
+                      <td className="py-3.5 px-2.5 xl:px-3 bg-indigo-50/20 text-center whitespace-nowrap">
                         <span className="inline-block text-[11px] font-bold uppercase px-2 py-0.5 bg-emerald-50 text-emerald-800 rounded border border-emerald-200">
                           {tx.mark}
                         </span>
                       </td>
-                      <td className="py-3.5 px-3 bg-indigo-50/20 text-right font-mono whitespace-nowrap">
+                      <td className="py-3.5 px-2.5 xl:px-3 bg-indigo-50/20 text-right font-mono whitespace-nowrap">
                         {tx.subUserRate !== undefined && tx.subUserRate !== null && tx.subUserRate > 0 ? (
                           <span className="font-bold text-slate-800">{formatINR(tx.subUserRate)}</span>
                         ) : (
                           <span className="text-slate-400 font-sans italic text-xs">Pending</span>
                         )}
                       </td>
-                      <td className="py-3.5 px-3 bg-indigo-50/20 text-center whitespace-nowrap">
-                        {tx.weight ? (
-                          <span className="font-mono text-emerald-800 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded text-xs font-bold">
-                            {tx.weight.split('[')[0].trim()}
-                          </span>
-                        ) : (
-                          <span className="text-[11px] font-bold font-mono text-amber-700 bg-amber-50 px-2 py-0.5 rounded border border-amber-100">
-                            Pending
-                          </span>
-                        )}
+                      <td className="py-3.5 px-2.5 xl:px-3 bg-indigo-50/20 text-center whitespace-nowrap">
+                        {(() => {
+                          const netKg = getTxNetWeightKg(tx);
+                          return netKg !== null ? (
+                            <span className="font-mono text-emerald-800 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded text-xs font-bold" title="Net Weight">
+                              {netKg.toFixed(3)} kg
+                            </span>
+                          ) : (
+                            <span className="text-[11px] font-bold font-mono text-amber-700 bg-amber-50 px-2 py-0.5 rounded border border-amber-100">
+                              Pending
+                            </span>
+                          );
+                        })()}
                       </td>
 
-                      <td className="py-3.5 px-4 text-center whitespace-nowrap">
+                      <td className="py-3.5 px-2.5 xl:px-3 text-center whitespace-nowrap">
                         <div className="flex items-center justify-center gap-1.5">
                           {isWeightPending(tx) ? (
                             <>
@@ -987,29 +1122,42 @@ export const MasterDataGrid: React.FC<MasterDataGridProps> = ({
         </>
       )}
 
-      {/* Printable Master Ledger Report (DOM for printer) */}
-      {isPrintingLedger && (
+      {/* Printable Master Ledger Report (DOM for printer via Portal to avoid blank trailing pages) */}
+      {isPrintingLedger && createPortal(
         <>
           <style>{`
             @media print {
-              body * {
-                visibility: hidden !important;
+              html, body {
+                height: auto !important;
+                min-height: 0 !important;
+                margin: 0 !important;
+                padding: 0 !important;
+                background: white !important;
+                overflow: visible !important;
               }
-              #printable-master-ledger, #printable-master-ledger * {
-                visibility: visible !important;
+              body > *:not(#printable-master-ledger) {
+                display: none !important;
               }
               #printable-master-ledger {
-                position: absolute !important;
-                left: 0 !important;
-                top: 0 !important;
+                position: static !important;
                 width: 100% !important;
                 display: block !important;
-                padding: 20px !important;
+                padding: 16px !important;
                 background: white !important;
                 color: black !important;
               }
-              .no-print {
-                display: none !important;
+              #printable-master-ledger table {
+                page-break-inside: auto;
+              }
+              #printable-master-ledger thead {
+                display: table-header-group;
+              }
+              #printable-master-ledger tr {
+                break-inside: avoid;
+                page-break-inside: avoid;
+              }
+              @page {
+                margin: 10mm;
               }
             }
           `}</style>
@@ -1042,10 +1190,11 @@ export const MasterDataGrid: React.FC<MasterDataGridProps> = ({
               </div>
             </div>
 
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '10px', border: '1px solid #ccc', borderRadius: '8px', padding: '10px', marginBottom: '14px', fontSize: '12px' }}>
-              <div>Total Transactions: <strong>{totalTransactions}</strong></div>
-              <div>Total Bags Handled: <strong style={{ fontFamily: 'monospace' }}>{totalBags.toLocaleString()} Bags</strong></div>
-              <div>Consolidated Value: <strong style={{ fontFamily: 'monospace', color: '#047857' }}>{formatINR(consolidatedValue)}</strong></div>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '10px', border: '1px solid #ccc', borderRadius: '8px', padding: '10px', marginBottom: '14px', fontSize: '12px' }}>
+              <div>Total Lots: <strong>{totalLots} {totalLots === 1 ? 'Lot' : 'Lots'}</strong></div>
+              <div>Total Bags: <strong style={{ fontFamily: 'monospace' }}>{totalBags.toLocaleString()} Bags</strong></div>
+              <div>Total Net Weight: <strong style={{ fontFamily: 'monospace' }}>{totalWeightKg > 0 ? `${totalWeightKg.toLocaleString('en-IN', { minimumFractionDigits: 3, maximumFractionDigits: 3 })} kg` : 'Pending'}</strong></div>
+              <div>Total Value: <strong style={{ fontFamily: 'monospace', color: '#047857' }}>{formatINR(consolidatedValue)}</strong></div>
             </div>
 
             <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '10.5px', textAlign: 'left' }}>
@@ -1079,7 +1228,10 @@ export const MasterDataGrid: React.FC<MasterDataGridProps> = ({
                       {tx.subUserRate ? formatINR(tx.subUserRate) : '-'}
                     </td>
                     <td style={{ padding: '5px 4px', textAlign: 'center', fontFamily: 'monospace' }}>
-                      {tx.weight ? tx.weight.split('[')[0].trim() : 'Pending'}
+                      {(() => {
+                        const netKg = getTxNetWeightKg(tx);
+                        return netKg !== null ? `${netKg.toFixed(3)} kg` : 'Pending';
+                      })()}
                     </td>
                     <td style={{ padding: '5px 4px', textAlign: 'right', fontFamily: 'monospace', fontWeight: 'bold', color: '#047857' }}>
                       {isSubUserPending(tx) ? '' : formatINR(tx.totalValue)}
@@ -1094,7 +1246,8 @@ export const MasterDataGrid: React.FC<MasterDataGridProps> = ({
               <span>Printed on: {new Date().toLocaleString()}</span>
             </div>
           </div>
-        </>
+        </>,
+        document.body
       )}
 
       {/* Read-Only weight optimization detailed view modal */}
