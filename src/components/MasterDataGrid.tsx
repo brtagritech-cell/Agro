@@ -80,7 +80,16 @@ export const MasterDataGrid: React.FC<MasterDataGridProps> = ({
   const [startDate, setStartDate] = useState('');
   const [endDate, setEndDate] = useState('');
   const [isCalendarOpen, setIsCalendarOpen] = useState(false);
+  const [isPickingEndDate, setIsPickingEndDate] = useState(false);
   const [calendarMonth, setCalendarMonth] = useState<Date>(() => getISTDate());
+
+  const closeCalendarSafely = () => {
+    if (isPickingEndDate && startDate && !endDate) {
+      setEndDate(startDate);
+    }
+    setIsPickingEndDate(false);
+    setIsCalendarOpen(false);
+  };
   
   // Reusable weight details view state
   const [viewingTx, setViewingTx] = useState<Transaction | null>(null);
@@ -157,14 +166,39 @@ export const MasterDataGrid: React.FC<MasterDataGridProps> = ({
     return Array.from(set).sort();
   }, [transactions, currentTenant]);
 
-  // Dynamic Sub-Users list and lot count statistics
+  // Check if sub-user has not completed logging weights / is pending
+  const isSubUserPending = (tx: Transaction) => {
+    return !tx.subUserName || !tx.subUserName.trim() || tx.subUserName.toLowerCase() === 'pending' || !tx.weight || !tx.weight.trim();
+  };
+
+  // Base filtered transactions (Search + Mark + Date Range, before Sub-User chip filter)
+  const baseFilteredTransactions = useMemo(() => {
+    return transactions.filter(tx => {
+      const matchesSearch =
+        tx.agent.toLowerCase().includes(searchTerm.toLowerCase()) ||
+        tx.transactionId.toLowerCase().includes(searchTerm.toLowerCase()) ||
+        tx.lot.toLowerCase().includes(searchTerm.toLowerCase()) ||
+        (tx.subUserName && tx.subUserName.toLowerCase().includes(searchTerm.toLowerCase())) ||
+        (tx.storageType && tx.storageType.toLowerCase().includes(searchTerm.toLowerCase())) ||
+        (tx.coldStorageName && tx.coldStorageName.toLowerCase().includes(searchTerm.toLowerCase()));
+
+      const matchesMark = selectedMark === '' || tx.mark === selectedMark;
+      const matchesDate =
+        (!startDate || tx.date >= startDate) &&
+        (!endDate || tx.date <= endDate);
+
+      return matchesSearch && matchesMark && matchesDate;
+    });
+  }, [transactions, searchTerm, selectedMark, startDate, endDate]);
+
+  // Dynamic Sub-Users list and lot count statistics scoped to active Date/Mark/Search filters
   const subUserStats = useMemo(() => {
     const map = new Map<string, number>();
     let pendingCount = 0;
 
-    transactions.forEach(tx => {
+    baseFilteredTransactions.forEach(tx => {
       const name = tx.subUserName?.trim();
-      if (name) {
+      if (name && name.toLowerCase() !== 'pending') {
         map.set(name, (map.get(name) || 0) + 1);
       } else {
         pendingCount++;
@@ -176,12 +210,7 @@ export const MasterDataGrid: React.FC<MasterDataGridProps> = ({
       .sort((a, b) => b.count - a.count);
 
     return { list, pendingCount };
-  }, [transactions]);
-
-  // Check if sub-user has not completed logging weights / is pending
-  const isSubUserPending = (tx: Transaction) => {
-    return !tx.subUserName || !tx.subUserName.trim() || tx.subUserName.toLowerCase() === 'pending' || !tx.weight || !tx.weight.trim();
-  };
+  }, [baseFilteredTransactions]);
 
   // Currency Formatter for INR
   const formatINR = (value: number | undefined | null) => {
@@ -193,29 +222,16 @@ export const MasterDataGrid: React.FC<MasterDataGridProps> = ({
     }).format(num);
   };
 
-  // Filtered Transactions
-  const filteredTransactions = transactions.filter(tx => {
-    const matchesSearch = 
-      tx.agent.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      tx.transactionId.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      tx.lot.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      (tx.subUserName && tx.subUserName.toLowerCase().includes(searchTerm.toLowerCase())) ||
-      (tx.storageType && tx.storageType.toLowerCase().includes(searchTerm.toLowerCase())) ||
-      (tx.coldStorageName && tx.coldStorageName.toLowerCase().includes(searchTerm.toLowerCase()));
-      
-    const matchesMark = selectedMark === '' || tx.mark === selectedMark;
-    const matchesDate = 
-      (!startDate || tx.date >= startDate) && 
-      (!endDate || tx.date <= endDate);
-    
-    const matchesSubUser = 
+  // Filtered Transactions (including active Sub-User chip)
+  const filteredTransactions = baseFilteredTransactions.filter(tx => {
+    const matchesSubUser =
       selectedSubUser === 'all'
         ? true
         : selectedSubUser === '__pending__'
-          ? (!tx.subUserName || !tx.subUserName.trim())
+          ? (!tx.subUserName || !tx.subUserName.trim() || tx.subUserName.toLowerCase() === 'pending')
           : (tx.subUserName && tx.subUserName.toLowerCase() === selectedSubUser.toLowerCase());
-    
-    return matchesSearch && matchesMark && matchesDate && matchesSubUser;
+
+    return matchesSubUser;
   });
 
   const taram = currentTenant?.taram ?? 1.100;
@@ -468,13 +484,19 @@ export const MasterDataGrid: React.FC<MasterDataGridProps> = ({
           <div className="relative w-full sm:w-auto min-w-[280px] sm:min-w-[340px] md:min-w-[380px]">
             <button
               type="button"
-              onClick={() => setIsCalendarOpen(!isCalendarOpen)}
+              onClick={() => {
+                if (isCalendarOpen) {
+                  closeCalendarSafely();
+                } else {
+                  setIsCalendarOpen(true);
+                }
+              }}
               className="w-full flex items-center justify-between pl-10 pr-3.5 py-2 sm:py-2.5 bg-slate-50 hover:bg-slate-100/70 border border-slate-200 rounded-xl focus:bg-white focus:border-indigo-500 text-xs sm:text-sm font-medium cursor-pointer text-left text-slate-800 select-none relative transition-colors shadow-2xs"
             >
               <CalendarIcon className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-indigo-600" />
               <span className="font-semibold text-slate-800 pr-3 font-mono">
                 {startDate && endDate
-                  ? `${startDate}  ➔  ${endDate}`
+                  ? (startDate === endDate ? startDate : `${startDate}  ➔  ${endDate}`)
                   : startDate
                     ? `From ${startDate}`
                     : endDate
@@ -482,14 +504,14 @@ export const MasterDataGrid: React.FC<MasterDataGridProps> = ({
                       : 'Select Date Range'}
               </span>
               <span className="text-[10px] bg-indigo-50 text-indigo-700 px-2 py-0.5 rounded-md font-bold uppercase shrink-0 border border-indigo-200/80">
-                {startDate && endDate ? 'Active' : 'Range'}
+                {startDate && endDate ? (startDate === endDate ? 'Day' : 'Active') : isPickingEndDate ? 'Pick End' : 'Range'}
               </span>
             </button>
 
             {isCalendarOpen && (
               <>
                 {/* Click outside tap overlay */}
-                <div className="fixed inset-0 z-10 cursor-default" onClick={() => setIsCalendarOpen(false)} />
+                <div className="fixed inset-0 z-10 cursor-default" onClick={closeCalendarSafely} />
                 
                 <div className="absolute left-0 right-0 sm:right-auto sm:left-0 mt-2 z-30 bg-white border border-slate-200 rounded-2xl shadow-xl p-3 sm:p-4 w-full sm:w-72 space-y-3 animate-fade-in select-none">
                   {/* Calendar Month Header */}
@@ -548,11 +570,14 @@ export const MasterDataGrid: React.FC<MasterDataGridProps> = ({
                           if (!startDate || (startDate && endDate)) {
                             setStartDate(dateStr);
                             setEndDate('');
+                            setIsPickingEndDate(true);
                           } else if (dateStr < startDate) {
                             setStartDate(dateStr);
                             setEndDate('');
+                            setIsPickingEndDate(true);
                           } else {
                             setEndDate(dateStr);
+                            setIsPickingEndDate(false);
                             setIsCalendarOpen(false); // Close calendar on selecting end date
                           }
                         };
@@ -588,12 +613,18 @@ export const MasterDataGrid: React.FC<MasterDataGridProps> = ({
                   </div>
 
                   {/* Preset quick buttons inside dropdown */}
+                  {isPickingEndDate && startDate && !endDate && (
+                    <p className="text-[10px] text-indigo-700 bg-indigo-50 border border-indigo-100 rounded-lg px-2 py-1 font-medium">
+                      Click an end date for a range, or click <strong>{startDate}</strong> / outside for that single day.
+                    </p>
+                  )}
                   <div className="flex flex-wrap gap-1.5 pt-2 border-t border-slate-100 text-[10px] font-bold">
                     <button
                       type="button"
                       onClick={() => {
                         setStartDate('');
                         setEndDate('');
+                        setIsPickingEndDate(false);
                         setIsCalendarOpen(false);
                       }}
                       className="px-2 py-1 bg-slate-100 text-slate-600 rounded hover:bg-slate-200 transition-all cursor-pointer"
@@ -603,10 +634,10 @@ export const MasterDataGrid: React.FC<MasterDataGridProps> = ({
                     <button
                       type="button"
                       onClick={() => {
-                        const today = new Date();
-                        const dateStr = today.toISOString().split('T')[0];
+                        const dateStr = getTodayISTString();
                         setStartDate(dateStr);
                         setEndDate(dateStr);
+                        setIsPickingEndDate(false);
                         setIsCalendarOpen(false);
                       }}
                       className="px-2 py-1 bg-emerald-50 text-emerald-800 rounded hover:bg-emerald-100 transition-all cursor-pointer"
@@ -616,11 +647,15 @@ export const MasterDataGrid: React.FC<MasterDataGridProps> = ({
                     <button
                       type="button"
                       onClick={() => {
-                        const now = new Date();
-                        const firstDay = new Date(now.getFullYear(), now.getMonth(), 1).toISOString().split('T')[0];
-                        const lastDay = new Date(now.getFullYear(), now.getMonth() + 1, 0).toISOString().split('T')[0];
+                        const now = getISTDate();
+                        const y = now.getFullYear();
+                        const m = now.getMonth();
+                        const firstDay = `${y}-${String(m + 1).padStart(2, '0')}-01`;
+                        const lastDayNum = new Date(y, m + 1, 0).getDate();
+                        const lastDay = `${y}-${String(m + 1).padStart(2, '0')}-${String(lastDayNum).padStart(2, '0')}`;
                         setStartDate(firstDay);
                         setEndDate(lastDay);
+                        setIsPickingEndDate(false);
                         setIsCalendarOpen(false);
                       }}
                       className="px-2 py-1 bg-indigo-50 text-indigo-800 rounded hover:bg-indigo-100 transition-all cursor-pointer"
@@ -638,10 +673,10 @@ export const MasterDataGrid: React.FC<MasterDataGridProps> = ({
             <button
               type="button"
               onClick={() => {
-                const today = new Date();
-                const dateStr = today.toISOString().split('T')[0];
+                const dateStr = getTodayISTString();
                 setStartDate(dateStr);
                 setEndDate(dateStr);
+                setIsPickingEndDate(false);
                 setIsCalendarOpen(false);
               }}
               className={`px-2.5 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
@@ -655,11 +690,15 @@ export const MasterDataGrid: React.FC<MasterDataGridProps> = ({
             <button
               type="button"
               onClick={() => {
-                const now = new Date();
-                const firstDay = new Date(now.getFullYear(), now.getMonth(), 1).toISOString().split('T')[0];
-                const lastDay = new Date(now.getFullYear(), now.getMonth() + 1, 0).toISOString().split('T')[0];
+                const now = getISTDate();
+                const y = now.getFullYear();
+                const m = now.getMonth();
+                const firstDay = `${y}-${String(m + 1).padStart(2, '0')}-01`;
+                const lastDayNum = new Date(y, m + 1, 0).getDate();
+                const lastDay = `${y}-${String(m + 1).padStart(2, '0')}-${String(lastDayNum).padStart(2, '0')}`;
                 setStartDate(firstDay);
                 setEndDate(lastDay);
+                setIsPickingEndDate(false);
                 setIsCalendarOpen(false);
               }}
               className="px-2.5 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-600 rounded-lg text-xs font-semibold transition-all cursor-pointer"
@@ -673,6 +712,7 @@ export const MasterDataGrid: React.FC<MasterDataGridProps> = ({
                   onClick={() => {
                     setStartDate('');
                     setEndDate('');
+                    setIsPickingEndDate(false);
                   }}
                   className="px-2.5 py-1.5 bg-rose-50 hover:bg-rose-100 text-rose-700 rounded-lg text-xs font-semibold transition-all cursor-pointer flex items-center gap-1"
                   title="Reset Date Range"
@@ -780,7 +820,7 @@ export const MasterDataGrid: React.FC<MasterDataGridProps> = ({
             <span className={`text-[10px] px-1.5 py-0.2 rounded-full font-mono ${
               selectedSubUser === 'all' ? 'bg-slate-700 text-white' : 'bg-slate-200 text-slate-700'
             }`}>
-              {transactions.length}
+              {baseFilteredTransactions.length}
             </span>
           </button>
 
@@ -805,7 +845,7 @@ export const MasterDataGrid: React.FC<MasterDataGridProps> = ({
             </button>
           ))}
 
-          {subUserStats.pendingCount > 0 && (
+          {(subUserStats.pendingCount > 0 || selectedSubUser === '__pending__') && (
             <button
               type="button"
               onClick={() => setSelectedSubUser('__pending__')}
@@ -870,7 +910,21 @@ export const MasterDataGrid: React.FC<MasterDataGridProps> = ({
                 <div className="grid grid-cols-2 gap-2 text-xs pt-1 pl-1 sm:pl-2">
                   <div>
                     <span className="text-slate-400 block uppercase tracking-wider font-semibold text-[10px]">Date</span>
-                    <span className="text-slate-800 font-medium font-mono">{tx.date}</span>
+                    {tx.previousDate && tx.previousDate !== tx.date ? (
+                      <div className="space-y-0.5">
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <span className="text-slate-900 font-bold font-mono">{tx.date}</span>
+                          <span className="text-[9px] font-bold uppercase px-1.5 py-0.2 rounded bg-amber-100 text-amber-800 border border-amber-200">
+                            Modified
+                          </span>
+                        </div>
+                        <span className="block text-[10px] font-mono text-slate-400">
+                          Old: <span className="line-through">{tx.previousDate}</span>
+                        </span>
+                      </div>
+                    ) : (
+                      <span className="text-slate-800 font-medium font-mono">{tx.date}</span>
+                    )}
                   </div>
                   <div>
                     <span className="text-slate-400 block uppercase tracking-wider font-semibold text-[10px]">Bags & Owner Rate</span>
@@ -1021,7 +1075,26 @@ export const MasterDataGrid: React.FC<MasterDataGridProps> = ({
                           )}
                         </div>
                       </td>
-                      <td className="py-3.5 px-2.5 xl:px-3 font-mono text-slate-500 whitespace-nowrap">{tx.date}</td>
+                      <td className="py-3.5 px-2.5 xl:px-3 font-mono text-slate-500 whitespace-nowrap">
+                        {tx.previousDate && tx.previousDate !== tx.date ? (
+                          <div className="flex flex-col gap-0.5">
+                            <div className="flex items-center gap-1.5">
+                              <span className="text-slate-900 font-bold">{tx.date}</span>
+                              <span
+                                className="text-[9px] font-sans font-bold uppercase px-1.5 py-0.2 rounded bg-amber-100 text-amber-800 border border-amber-200"
+                                title={`Date modified from ${tx.previousDate} to ${tx.date}`}
+                              >
+                                Modified
+                              </span>
+                            </div>
+                            <span className="text-[10px] text-slate-400">
+                              Old: <span className="line-through">{tx.previousDate}</span>
+                            </span>
+                          </div>
+                        ) : (
+                          <span>{tx.date}</span>
+                        )}
+                      </td>
                       <td className="py-3.5 px-2.5 xl:px-3 text-right font-mono text-slate-900 whitespace-nowrap">{tx.bags.toLocaleString()}</td>
                       <td className="py-3.5 px-2.5 xl:px-3 text-right font-mono text-slate-600 whitespace-nowrap">{formatINR(tx.rate)}</td>
                       <td className="py-3.5 px-2.5 xl:px-3 text-right font-mono text-emerald-700 font-bold whitespace-nowrap">
@@ -1217,7 +1290,10 @@ export const MasterDataGrid: React.FC<MasterDataGridProps> = ({
                 {filteredTransactions.map((tx) => (
                   <tr key={`print-tx-${tx.transactionId}`} style={{ borderBottom: '1px solid #eee' }}>
                     <td style={{ padding: '5px 4px', fontFamily: 'monospace' }}>{tx.transactionId}</td>
-                    <td style={{ padding: '5px 4px', fontFamily: 'monospace' }}>{tx.date}</td>
+                    <td style={{ padding: '5px 4px', fontFamily: 'monospace' }}>
+                      {tx.date}
+                      {tx.previousDate && tx.previousDate !== tx.date ? ` (Old: ${tx.previousDate})` : ''}
+                    </td>
                     <td style={{ padding: '5px 4px', textAlign: 'center', fontFamily: 'monospace', fontWeight: 'bold' }}>#{tx.lot}</td>
                     <td style={{ padding: '5px 4px', fontWeight: '600' }}>{tx.agent}</td>
                     <td style={{ padding: '5px 4px', textAlign: 'center', fontWeight: 'bold' }}>{tx.mark}</td>

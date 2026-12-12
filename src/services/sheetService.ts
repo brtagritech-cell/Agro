@@ -24,6 +24,7 @@ export interface Transaction {
   storageType?: 'AC' | 'NON AC' | string;
   coldStorageName?: string;
   weightImage?: string;
+  previousDate?: string;
 }
 
 export interface TenantConfig {
@@ -388,8 +389,46 @@ export async function deleteBranch(subUrl: string): Promise<{ success: boolean; 
 
 const TRANSACTION_BASE_COLUMNS =
   'transaction_id,timestamp,date,lot,bags,rate,sub_user_rate,total_value,agent,mark,weight,rate_reason,locked_by,sub_url,sub_user_name,sub_user_timestamp,gross_weight,bags_weight,net_weight,calculated_amount' as const;
-const TRANSACTION_LIST_COLUMNS =
+const TRANSACTION_LIST_COLUMNS_NO_PREV =
   'transaction_id,timestamp,date,lot,bags,rate,sub_user_rate,total_value,agent,mark,weight,rate_reason,locked_by,sub_url,sub_user_name,sub_user_timestamp,gross_weight,bags_weight,net_weight,calculated_amount,storage_type,cold_storage_name' as const;
+const TRANSACTION_LIST_COLUMNS =
+  'transaction_id,timestamp,date,lot,bags,rate,sub_user_rate,total_value,agent,mark,weight,rate_reason,locked_by,sub_url,sub_user_name,sub_user_timestamp,gross_weight,bags_weight,net_weight,calculated_amount,storage_type,cold_storage_name,previous_date' as const;
+
+function getModifiedDatesStorageKey(): string {
+  const tenant = getCurrentTenant();
+  const slug = tenant.subUrl.replace(/\//g, '').toLowerCase() || 'default';
+  return `agrosync_modified_dates_${slug}`;
+}
+
+function getModifiedDatesMap(): Record<string, string> {
+  try {
+    const raw = localStorage.getItem(getModifiedDatesStorageKey());
+    return raw ? JSON.parse(raw) : {};
+  } catch {
+    return {};
+  }
+}
+
+function setModifiedDateEntry(
+  oldTransactionId: string,
+  newTransactionId: string,
+  previousDate?: string
+): void {
+  try {
+    const map = getModifiedDatesMap();
+    if (oldTransactionId && oldTransactionId !== newTransactionId) {
+      delete map[oldTransactionId];
+    }
+    if (previousDate) {
+      map[newTransactionId] = previousDate;
+    } else {
+      delete map[newTransactionId];
+    }
+    localStorage.setItem(getModifiedDatesStorageKey(), JSON.stringify(map));
+  } catch {
+    // ignore storage quota errors
+  }
+}
 
 let inFlightTenantsFetch: Promise<{ success: boolean; tenants: TenantConfig[]; message?: string }> | null = null;
 
@@ -592,7 +631,8 @@ export function mapDbTransactionRow(
   item: any,
   fallbackSubUrl: string,
   defaultMark: string,
-  cachedWeightImage?: string
+  cachedWeightImage?: string,
+  cachedPreviousDate?: string
 ): Transaction {
   const bags = parseInt(item.bags || '0', 10);
   const rate = parseFloat(item.rate || '0');
@@ -635,7 +675,8 @@ export function mapDbTransactionRow(
       item.storage_type === 'AC' || item.storageType === 'AC'
         ? item.cold_storage_name || item.coldStorageName || ''
         : '',
-    weightImage: item.weight_image || item.weightImage || cachedWeightImage || undefined
+    weightImage: item.weight_image || item.weightImage || cachedWeightImage || undefined,
+    previousDate: item.previous_date || item.previousDate || cachedPreviousDate || undefined
   };
 }
 
@@ -643,14 +684,21 @@ export function upsertLocalTransactionCache(tx: Transaction): void {
   const txs = getMockTransactions();
   const cleanId = (tx.transactionId || '').trim().toLowerCase();
   const idx = txs.findIndex(t => (t.transactionId || '').trim().toLowerCase() === cleanId);
+  const modifiedDates = getModifiedDatesMap();
+  const resolvedPreviousDate = tx.previousDate || modifiedDates[tx.transactionId] || (idx >= 0 ? txs[idx].previousDate : undefined);
+  const merged: Transaction = {
+    ...(idx >= 0 ? txs[idx] : {}),
+    ...tx,
+    weightImage: tx.weightImage || (idx >= 0 ? txs[idx].weightImage : undefined),
+    previousDate: resolvedPreviousDate
+  };
   if (idx >= 0) {
-    txs[idx] = {
-      ...txs[idx],
-      ...tx,
-      weightImage: tx.weightImage || txs[idx].weightImage
-    };
+    txs[idx] = merged;
   } else {
-    txs.push(tx);
+    txs.push(merged);
+  }
+  if (resolvedPreviousDate) {
+    setModifiedDateEntry(tx.transactionId, tx.transactionId, resolvedPreviousDate);
   }
   saveMockTransactions(txs);
 }
@@ -659,6 +707,7 @@ export function removeLocalTransactionCache(transactionId: string): void {
   const txs = getMockTransactions();
   const cleanId = (transactionId || '').trim().toLowerCase();
   const filtered = txs.filter(t => (t.transactionId || '').trim().toLowerCase() !== cleanId);
+  setModifiedDateEntry(transactionId, '', undefined);
   saveMockTransactions(filtered);
 }
 
@@ -724,6 +773,18 @@ export async function fetchTransactions(options?: {
 
       if (
         error?.message &&
+        error.message.includes('previous_date')
+      ) {
+        const noPrevRes = await supabase
+          .from('transactions')
+          .select(TRANSACTION_LIST_COLUMNS_NO_PREV)
+          .or(subFilter);
+        data = noPrevRes.data;
+        error = noPrevRes.error;
+      }
+
+      if (
+        error?.message &&
         (error.message.includes('storage_type') || error.message.includes('cold_storage_name'))
       ) {
         const fallbackRes = await supabase
@@ -746,13 +807,15 @@ export async function fetchTransactions(options?: {
     const currentSlug = rawSubSlug.toLowerCase();
     const defaultMark = currentTenant.marks[0] || 'BRT';
 
-    // Preserve any locally cached scale photos when list query omits weight_image
+    // Preserve any locally cached scale photos & previous modified dates when list query omits them
     const cachedImageMap = new Map<string, string>();
-    if (!includeImages) {
-      for (const cachedTx of getMockTransactions()) {
-        if (cachedTx.weightImage) {
-          cachedImageMap.set(cachedTx.transactionId, cachedTx.weightImage);
-        }
+    const cachedPrevDateMap = new Map<string, string>(Object.entries(getModifiedDatesMap()));
+    for (const cachedTx of getMockTransactions()) {
+      if (!includeImages && cachedTx.weightImage) {
+        cachedImageMap.set(cachedTx.transactionId, cachedTx.weightImage);
+      }
+      if (cachedTx.previousDate && !cachedPrevDateMap.has(cachedTx.transactionId)) {
+        cachedPrevDateMap.set(cachedTx.transactionId, cachedTx.previousDate);
       }
     }
 
@@ -762,7 +825,8 @@ export async function fetchTransactions(options?: {
           item,
           currentSubUrl,
           defaultMark,
-          cachedImageMap.get(item.transaction_id)
+          cachedImageMap.get(item.transaction_id),
+          cachedPrevDateMap.get(item.transaction_id)
         )
       )
       // Absolute guarantee: filter strictly by current sub route slug in memory
@@ -1086,6 +1150,7 @@ export async function deleteTransaction(
 
   // 1. Delete from local storage
   const updatedTxs = txs.filter(t => t.transactionId !== transactionId);
+  setModifiedDateEntry(transactionId, '', undefined);
   saveMockTransactions(updatedTxs);
 
   // 2. Delete from Supabase if enabled
@@ -1169,11 +1234,20 @@ export async function editTransaction(
     ? (updatedData.coldStorageName !== undefined ? updatedData.coldStorageName : (existing?.coldStorageName || '')) 
     : '';
 
+  const normalizedOldDate = existing?.date
+    ? (normalizeDateParts(existing.date).formatted || existing.date)
+    : '';
+  const isDateModified = Boolean(normalizedOldDate && date && normalizedOldDate !== date);
+  const resolvedPreviousDate = isDateModified
+    ? normalizedOldDate
+    : (updatedData.previousDate !== undefined ? updatedData.previousDate : existing?.previousDate);
+
   const updatedTx: Transaction = {
     ...(existing || {} as Transaction),
     ...updatedData,
     transactionId: newTransactionId,
     date,
+    previousDate: resolvedPreviousDate,
     lot: lotVal,
     bags: bagsVal,
     rate: rateVal,
@@ -1189,6 +1263,7 @@ export async function editTransaction(
   // 1. Update in local storage (ensure old record is cleanly replaced)
   const updatedList = txs.filter(t => (t.transactionId || '').trim().toLowerCase() !== cleanOrigId);
   updatedList.push(updatedTx);
+  setModifiedDateEntry(originalTransactionId, newTransactionId, resolvedPreviousDate);
   saveMockTransactions(updatedList);
 
   // 2. Update in Supabase
@@ -1197,6 +1272,7 @@ export async function editTransaction(
       const supabaseRow: any = {
         transaction_id: newTransactionId,
         date,
+        previous_date: resolvedPreviousDate || null,
         lot: lotVal,
         bags: bagsVal,
         rate: rateVal,
@@ -1216,14 +1292,15 @@ export async function editTransaction(
       }
 
       const runUpdate = async (row: any) => {
-        // Try direct atomic update on Supabase
-        const { error: directErr } = await supabase
+        // Try direct atomic update on Supabase and check whether a row actually matched
+        const { data: updatedRows, error: directErr } = await supabase
           .from('transactions')
           .update(row)
-          .ilike('transaction_id', originalTransactionId.trim());
+          .ilike('transaction_id', originalTransactionId.trim())
+          .select('transaction_id');
 
-        if (directErr) {
-          // If direct update failed and ID changed (e.g. date modified), fallback to select-delete-insert
+        if (directErr || !updatedRows || updatedRows.length === 0) {
+          // If direct update failed or matched 0 rows and ID changed (e.g. date modified), fallback to select-delete-insert
           if (newTransactionId.toLowerCase() !== cleanOrigId) {
             const { data: oldRow } = await supabase
               .from('transactions')
@@ -1259,7 +1336,7 @@ export async function editTransaction(
                 .insert(fullNewRow);
               if (retryErr) throw retryErr;
             }
-          } else {
+          } else if (directErr) {
             throw directErr;
           }
         }
@@ -1268,13 +1345,35 @@ export async function editTransaction(
       try {
         await runUpdate(supabaseRow);
       } catch (colErr: any) {
-        if (colErr?.message && (
-          colErr.message.includes('storage_type') || 
-          colErr.message.includes('cold_storage_name') ||
-          colErr.message.includes('weight_image')
-        )) {
-          const { storage_type, cold_storage_name, weight_image, ...cleanRow } = supabaseRow;
-          await runUpdate(cleanRow);
+        const msg = colErr?.message || '';
+        if (
+          msg.includes('storage_type') ||
+          msg.includes('cold_storage_name') ||
+          msg.includes('weight_image') ||
+          msg.includes('previous_date')
+        ) {
+          const cleanRow = { ...supabaseRow };
+          if (msg.includes('previous_date')) delete cleanRow.previous_date;
+          if (msg.includes('storage_type')) delete cleanRow.storage_type;
+          if (msg.includes('cold_storage_name')) delete cleanRow.cold_storage_name;
+          if (msg.includes('weight_image')) delete cleanRow.weight_image;
+          // If Postgres only reported one missing column on first try, strip all optional ones on second retry if needed
+          try {
+            await runUpdate(cleanRow);
+          } catch (retryErr: any) {
+            const retryMsg = retryErr?.message || '';
+            if (
+              retryMsg.includes('storage_type') ||
+              retryMsg.includes('cold_storage_name') ||
+              retryMsg.includes('weight_image') ||
+              retryMsg.includes('previous_date')
+            ) {
+              const { storage_type, cold_storage_name, weight_image, previous_date, ...baseRow } = cleanRow;
+              await runUpdate(baseRow);
+            } else {
+              throw retryErr;
+            }
+          }
         } else {
           throw colErr;
         }

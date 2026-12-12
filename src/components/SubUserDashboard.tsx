@@ -960,7 +960,13 @@ export const SubUserDashboard: React.FC<SubUserDashboardProps> = ({
                       <div className="hidden sm:inline text-slate-300">•</div>
                       <div>Rate: <span className="text-slate-700 font-semibold font-mono">{formatINR(tx.rate)}</span></div>
                       <div className="hidden sm:inline text-slate-300">•</div>
-                      <div>Date: <span className="text-slate-700 font-mono">{tx.date}</span></div>
+                      <div>Date: <span className="text-slate-700 font-mono">{tx.date}</span>
+                        {tx.previousDate && tx.previousDate !== tx.date && (
+                          <span className="ml-1.5 inline-flex items-center gap-1 text-[9px] font-bold px-1.5 py-0.2 bg-amber-50 text-amber-800 border border-amber-200 rounded font-mono">
+                            Modified (Old: <span className="line-through text-slate-400">{tx.previousDate}</span>)
+                          </span>
+                        )}
+                      </div>
                       {hasWeight && (
                         <>
                           <div className="hidden sm:inline text-slate-300">•</div>
@@ -1086,6 +1092,11 @@ export const SubUserDashboard: React.FC<SubUserDashboardProps> = ({
                   <div>
                     <span className="text-slate-400 block text-[11px]">Entry Date</span>
                     <span className="text-slate-800 font-semibold font-mono text-xs sm:text-sm">{confirmingTx.date}</span>
+                    {confirmingTx.previousDate && confirmingTx.previousDate !== confirmingTx.date && (
+                      <span className="block text-[10px] font-mono text-amber-700 mt-0.5">
+                        Old Date: <span className="line-through text-slate-400">{confirmingTx.previousDate}</span> (Modified)
+                      </span>
+                    )}
                   </div>
                   <div className="col-span-2 pt-1 border-t border-slate-200/60 flex items-center justify-between">
                     <span className="text-slate-500 font-medium">Storage Facility:</span>

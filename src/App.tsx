@@ -198,19 +198,28 @@ function App() {
 
           setTransactions((prev) => {
             const cleanId = String(row.transaction_id || '').trim().toLowerCase();
-            const existing = prev.find(
-              (t) => (t.transactionId || '').trim().toLowerCase() === cleanId
-            );
+            const oldId = payload.old?.transaction_id
+              ? String(payload.old.transaction_id).trim().toLowerCase()
+              : '';
+            const existing = prev.find((t) => {
+              const tid = (t.transactionId || '').trim().toLowerCase();
+              return tid === cleanId || (oldId !== '' && tid === oldId);
+            });
+            if (oldId && oldId !== cleanId && payload.old?.transaction_id) {
+              removeLocalTransactionCache(payload.old.transaction_id);
+            }
             const mapped = mapDbTransactionRow(
               row,
               activeSubUrl,
               defaultMark,
-              existing?.weightImage
+              existing?.weightImage,
+              existing?.previousDate
             );
             upsertLocalTransactionCache(mapped);
-            const filtered = prev.filter(
-              (t) => (t.transactionId || '').trim().toLowerCase() !== cleanId
-            );
+            const filtered = prev.filter((t) => {
+              const tid = (t.transactionId || '').trim().toLowerCase();
+              return tid !== cleanId && (!oldId || tid !== oldId);
+            });
             return sortTransactionsDesc([mapped, ...filtered]);
           });
         }

@@ -321,6 +321,15 @@ export const EditTransactionModal: React.FC<EditTransactionModalProps> = ({
                   <span className="font-mono font-bold text-amber-900">{previewId}</span>
                 </div>
               )}
+              {date && transaction.date && date !== (normalizeDateParts(transaction.date).formatted || transaction.date) && (
+                <div className="flex justify-between items-center text-amber-800 pt-1 border-t border-slate-200/60">
+                  <span className="font-semibold">Date Modified:</span>
+                  <span className="font-mono font-bold">
+                    <span className="line-through text-slate-400 mr-1.5">{normalizeDateParts(transaction.date).formatted || transaction.date}</span>
+                    ➔ {date}
+                  </span>
+                </div>
+              )}
             </div>
 
             {/* Date & Lot */}

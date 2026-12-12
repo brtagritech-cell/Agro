@@ -731,6 +731,14 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({
                       <div>Bags: <span className="font-semibold text-slate-800 font-mono">{tx.bags}</span></div>
                       <div>Value: <span className="font-semibold text-emerald-700 font-mono">{(!tx.subUserName || !tx.subUserName.trim() || tx.subUserName.toLowerCase() === 'pending' || !tx.weight || !tx.weight.trim()) ? '' : formatINR(tx.totalValue)}</span></div>
                       <div>Weight: <span className="font-semibold text-slate-800 font-mono">{tx.weight ? 'Added' : 'Pending'}</span></div>
+                      {tx.previousDate && tx.previousDate !== tx.date && (
+                        <div className="sm:col-span-2 flex items-center gap-1.5 text-[10px] font-semibold text-amber-800 bg-amber-50 border border-amber-200/80 px-2 py-0.5 rounded-md w-fit">
+                          <span className="uppercase font-bold">Date Modified:</span>
+                          <span className="font-mono line-through text-slate-400">{tx.previousDate}</span>
+                          <span>➔</span>
+                          <span className="font-mono font-bold text-amber-900">{tx.date}</span>
+                        </div>
+                      )}
                     </div>
                     <div className="flex justify-between items-center mt-1 border-t border-slate-200/30 pt-1.5">
                       <span className="text-[10px] text-slate-400">LOT {tx.lot}</span>
