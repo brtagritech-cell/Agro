@@ -14,9 +14,18 @@ import {
   FileText,
   Plus,
   Trash2,
-  ArrowRight
+  ArrowRight,
+  ChevronDown,
+  ChevronUp,
+  AlertTriangle
 } from 'lucide-react';
-import { compressImage, extractWeightsFromImage, type OcrExtractionResult } from '../services/ocrService';
+import {
+  compressImage,
+  extractWeightsFromImage,
+  MIN_BAG_WEIGHT_KG,
+  MAX_BAG_WEIGHT_KG,
+  type OcrExtractionResult
+} from '../services/ocrService';
 
 interface CameraCaptureModalProps {
   isOpen: boolean;
@@ -51,6 +60,8 @@ export const CameraCaptureModal: React.FC<CameraCaptureModalProps> = ({
   const [torchOn, setTorchOn] = useState(false);
   const [cameraFacing, setCameraFacing] = useState<'environment' | 'user'>('environment');
   const [cameraError, setCameraError] = useState<string | null>(null);
+  const [ocrError, setOcrError] = useState<string | null>(null);
+  const [showRawOcr, setShowRawOcr] = useState(false);
 
   const videoRef = useRef<HTMLVideoElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -163,7 +174,7 @@ export const CameraCaptureModal: React.FC<CameraCaptureModalProps> = ({
     if (!ctx) return;
 
     ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
-    const rawDataUrl = canvas.toDataURL('image/jpeg', 0.9);
+    const rawDataUrl = canvas.toDataURL('image/png');
     
     stopTracks();
     await processCapturedImage(rawDataUrl);
@@ -186,27 +197,40 @@ export const CameraCaptureModal: React.FC<CameraCaptureModalProps> = ({
     e.target.value = '';
   };
 
-  // Process captured/selected image: compress + run OCR
+  // Process captured/selected image: compress thumbnail in parallel with OCR on uncompressed original
   const processCapturedImage = async (dataUrl: string) => {
     setIsProcessing(true);
     setCapturedImage(dataUrl);
     setOcrResult(null);
+    setOcrError(null);
+    setShowRawOcr(false);
     setSelectedWeight('');
     setMultiBags([]);
     setOcrStatus('Preparing high-resolution image...');
     setOcrProgress(10);
 
     try {
-      // 1. Compress image to clean JPEG (~90KB-140KB) preserving high-resolution print clarity
-      const compressed = await compressImage(dataUrl, 1600, 0.85);
-      setCapturedImage(compressed);
+      const [compressed, result] = await Promise.all([
+        compressImage(dataUrl, 1600, 0.85),
+        extractWeightsFromImage(dataUrl, (status, percent) => {
+          setOcrStatus(status);
+          setOcrProgress(percent);
+        })
+      ]);
 
-      // 2. Extract weights using OCR (handles both thermal slip receipts and digital scale screens)
-      const result = await extractWeightsFromImage(compressed, (status, percent) => {
-        setOcrStatus(status);
-        setOcrProgress(percent);
-      });
+      setCapturedImage(compressed);
       setOcrResult(result);
+
+      if (result.error) {
+        setOcrError(result.error);
+      } else if (
+        !result.rawText.trim() ||
+        (result.allWeights.length === 0 && !result.primaryWeight && result.candidates.length === 0)
+      ) {
+        setOcrError(
+          `No valid bag weights (${MIN_BAG_WEIGHT_KG}–${MAX_BAG_WEIGHT_KG} kg) detected. Inspect Raw OCR Text or retake a clearer photo.`
+        );
+      }
 
       if (result.allWeights && result.allWeights.length > 1) {
         setMultiBags(result.allWeights);
@@ -217,6 +241,8 @@ export const CameraCaptureModal: React.FC<CameraCaptureModalProps> = ({
       }
     } catch (err) {
       console.warn('Processing error:', err);
+      const message = err instanceof Error ? err.message : 'Failed to process image for OCR.';
+      setOcrError(message);
     } finally {
       setIsProcessing(false);
     }
@@ -226,6 +252,8 @@ export const CameraCaptureModal: React.FC<CameraCaptureModalProps> = ({
   const handleRetake = () => {
     setCapturedImage(null);
     setOcrResult(null);
+    setOcrError(null);
+    setShowRawOcr(false);
     setSelectedWeight('');
     setMultiBags([]);
     setIsProcessing(false);
@@ -270,11 +298,12 @@ export const CameraCaptureModal: React.FC<CameraCaptureModalProps> = ({
     }
 
     // Single weight application
-    let finalWeight = selectedWeight.trim();
-    const num = parseFloat(finalWeight);
-    if (!isNaN(num) && num > 0) {
-      finalWeight = (Math.round(num * 10) / 10).toFixed(3);
+    const rawTrimmed = selectedWeight.trim();
+    const num = parseFloat(rawTrimmed);
+    if (isNaN(num) || num <= 0 || num > MAX_BAG_WEIGHT_KG) {
+      return;
     }
+    const finalWeight = (Math.round(num * 10) / 10).toFixed(3);
 
     onCapture({
       weight: finalWeight,
@@ -288,6 +317,8 @@ export const CameraCaptureModal: React.FC<CameraCaptureModalProps> = ({
     stopTracks();
     setCapturedImage(null);
     setOcrResult(null);
+    setOcrError(null);
+    setShowRawOcr(false);
     setSelectedWeight('');
     setMultiBags([]);
     setIsProcessing(false);
@@ -296,8 +327,14 @@ export const CameraCaptureModal: React.FC<CameraCaptureModalProps> = ({
 
   if (!isOpen) return null;
 
-  // Calculate gross of multi-bags
+  // Calculate gross of multi-bags and validate single weight
   const multiGross = multiBags.reduce((sum, w) => sum + (parseFloat(w) || 0), 0);
+  const parsedSingleWeight = parseFloat(selectedWeight);
+  const isSingleWeightValid =
+    !isNaN(parsedSingleWeight) && parsedSingleWeight > 0 && parsedSingleWeight <= MAX_BAG_WEIGHT_KG;
+  const zeroSlotIndices = multiBags
+    .map((w, idx) => ((parseFloat(w) || 0) <= 0 ? idx : -1))
+    .filter(idx => idx !== -1);
 
   return (
     <div className="fixed inset-0 z-50 bg-black/85 backdrop-blur-sm flex items-center justify-center p-0 sm:p-4 animate-fade-in">
@@ -367,7 +404,13 @@ export const CameraCaptureModal: React.FC<CameraCaptureModalProps> = ({
         )}
 
         {/* Main Camera Viewport / Photo Preview */}
-        <div className="flex-1 relative bg-black flex items-center justify-center overflow-hidden min-h-[260px]">
+        <div
+          className={
+            capturedImage
+              ? 'h-[170px] sm:h-[210px] shrink-0 relative bg-black flex items-center justify-center overflow-hidden'
+              : 'flex-1 relative bg-black flex items-center justify-center overflow-hidden min-h-[260px]'
+          }
+        >
           {!capturedImage ? (
             <>
               {/* Live Video Viewfinder */}
@@ -443,7 +486,7 @@ export const CameraCaptureModal: React.FC<CameraCaptureModalProps> = ({
               <img 
                 src={capturedImage} 
                 alt="Captured Slip" 
-                className="w-full h-full object-contain max-h-[340px]" 
+                className="w-full h-full object-contain" 
               />
 
               {/* OCR Processing Overlay with Live Progress */}
@@ -470,7 +513,23 @@ export const CameraCaptureModal: React.FC<CameraCaptureModalProps> = ({
         </div>
 
         {/* Bottom Section: Controls & Extracted Results Review */}
-        <div className="p-3.5 sm:p-4 bg-slate-900 border-t border-slate-800 shrink-0 space-y-3">
+        <div
+          className={
+            capturedImage
+              ? 'flex-1 overflow-y-auto overscroll-contain min-h-0 p-3.5 sm:p-4 bg-slate-900 border-t border-slate-800 space-y-3'
+              : 'p-3.5 sm:p-4 bg-slate-900 border-t border-slate-800 shrink-0 space-y-3'
+          }
+        >
+          {capturedImage && !isProcessing && ocrError && (
+            <div className="p-3 bg-rose-950/90 border border-rose-700/80 text-rose-200 text-xs rounded-xl flex items-start gap-2 shadow-sm">
+              <AlertCircle className="h-4 w-4 text-rose-400 shrink-0 mt-0.5" />
+              <div className="space-y-0.5">
+                <p className="font-bold text-rose-100">OCR Extraction Error</p>
+                <p className="text-[11px] text-rose-300 leading-relaxed">{ocrError}</p>
+              </div>
+            </div>
+          )}
+
           {!capturedImage ? (
             /* Live Camera Controls */
             <div className="flex items-center justify-around py-1">
@@ -510,7 +569,7 @@ export const CameraCaptureModal: React.FC<CameraCaptureModalProps> = ({
             </div>
           ) : multiBags.length > 1 ? (
             /* --- MULTI-BAG RECEIPT SLIP REVIEW TABLE --- */
-            <div className="space-y-2.5 animate-fade-in max-h-[50vh] flex flex-col">
+            <div className="space-y-2.5 animate-fade-in flex flex-col">
               {/* Slip Summary Header Badge */}
               <div className="bg-emerald-950/70 border border-emerald-700/80 p-2.5 rounded-2xl flex flex-col gap-2 shrink-0">
                 <div className="flex items-center justify-between">
@@ -539,38 +598,82 @@ export const CameraCaptureModal: React.FC<CameraCaptureModalProps> = ({
                   </button>
                 </div>
 
-                {/* Gross Matching Status Badge */}
-                {ocrResult?.reportedGrossWeight && (
-                  <div className="flex items-center justify-between text-[11px] pt-1 border-t border-emerald-800/60">
-                    {Math.abs(multiGross - ocrResult.reportedGrossWeight) < 0.05 ? (
-                      <span className="text-emerald-300 font-bold flex items-center gap-1">
-                        <Check className="h-3.5 w-3.5 text-emerald-400" />
-                        <span>Total Gross & Slip Gross Match ({multiGross.toFixed(3)} kg)</span>
-                      </span>
-                    ) : (
-                      <div className="flex items-center justify-between w-full gap-2">
-                        <span className="text-amber-300 font-semibold flex items-center gap-1 text-[10px]">
-                          <AlertCircle className="h-3 w-3 text-amber-400 shrink-0" />
-                          <span>Diff: {(multiGross - ocrResult.reportedGrossWeight).toFixed(3)} kg</span>
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            const diff = ocrResult.reportedGrossWeight! - multiGross;
-                            if (multiBags.length > 0) {
-                              const lastIdx = multiBags.length - 1;
-                              const updatedLast = Math.max(0, (parseFloat(multiBags[lastIdx]) || 0) + diff);
-                              handleMultiBagChange(lastIdx, updatedLast.toFixed(3));
-                            }
-                          }}
-                          className="px-2 py-0.5 bg-amber-500/20 hover:bg-amber-500/30 text-amber-200 border border-amber-500/40 rounded text-[10px] font-bold cursor-pointer shrink-0"
-                        >
-                          Match to Slip Gross ({ocrResult.reportedGrossWeight.toFixed(3)} kg)
-                        </button>
-                      </div>
-                    )}
+                {/* Bag Count Mismatch Warning */}
+                {ocrResult?.totalBagsDetected !== undefined && ocrResult.totalBagsDetected !== multiBags.length && (
+                  <div className="flex items-center gap-1.5 text-[10px] text-amber-300 bg-amber-950/60 border border-amber-700/60 px-2.5 py-1.5 rounded-xl font-semibold">
+                    <AlertTriangle className="h-3.5 w-3.5 text-amber-400 shrink-0" />
+                    <span>
+                      Bag count mismatch: Slip lists {ocrResult.totalBagsDetected} bags, but {multiBags.length} rows are loaded. Please verify.
+                    </span>
                   </div>
                 )}
+
+                {/* Gross Matching Status Badge */}
+                {ocrResult?.reportedGrossWeight && (() => {
+                  const diff = ocrResult.reportedGrossWeight! - multiGross;
+                  const canFillMissing =
+                    zeroSlotIndices.length > 0 &&
+                    diff / zeroSlotIndices.length >= MIN_BAG_WEIGHT_KG &&
+                    diff / zeroSlotIndices.length <= MAX_BAG_WEIGHT_KG;
+                  const canAdjustLastBag = zeroSlotIndices.length === 0 && Math.abs(diff) <= 5;
+
+                  return (
+                    <div className="flex items-center justify-between text-[11px] pt-1 border-t border-emerald-800/60">
+                      {Math.abs(diff) < 0.05 ? (
+                        <span className="text-emerald-300 font-bold flex items-center gap-1">
+                          <Check className="h-3.5 w-3.5 text-emerald-400" />
+                          <span>Total Gross & Slip Gross Match ({multiGross.toFixed(3)} kg)</span>
+                        </span>
+                      ) : (
+                        <div className="flex items-center justify-between w-full gap-2 flex-wrap">
+                          <span className="text-amber-300 font-semibold flex items-center gap-1 text-[10px]">
+                            <AlertCircle className="h-3 w-3 text-amber-400 shrink-0" />
+                            <span>Diff: {(multiGross - ocrResult.reportedGrossWeight!).toFixed(3)} kg</span>
+                          </span>
+                          {canFillMissing ? (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const count = zeroSlotIndices.length;
+                                let remaining = diff;
+                                zeroSlotIndices.forEach((slotIdx, idx) => {
+                                  const isLast = idx === count - 1;
+                                  const rawShare = isLast ? remaining : diff / count;
+                                  const roundedShare = Math.round(rawShare * 10) / 10;
+                                  remaining = Math.round((remaining - roundedShare) * 1000) / 1000;
+                                  handleMultiBagChange(slotIdx, roundedShare.toFixed(3));
+                                });
+                              }}
+                              className="px-2 py-0.5 bg-amber-500/20 hover:bg-amber-500/30 text-amber-200 border border-amber-500/40 rounded text-[10px] font-bold cursor-pointer shrink-0"
+                            >
+                              Fill {zeroSlotIndices.length} Missing ({ocrResult.reportedGrossWeight!.toFixed(3)} kg)
+                            </button>
+                          ) : canAdjustLastBag ? (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                if (multiBags.length > 0) {
+                                  const lastIdx = multiBags.length - 1;
+                                  const updatedLast = Math.max(0, (parseFloat(multiBags[lastIdx]) || 0) + diff);
+                                  handleMultiBagChange(lastIdx, updatedLast.toFixed(3));
+                                }
+                              }}
+                              className="px-2 py-0.5 bg-amber-500/20 hover:bg-amber-500/30 text-amber-200 border border-amber-500/40 rounded text-[10px] font-bold cursor-pointer shrink-0"
+                            >
+                              Match to Slip Gross ({ocrResult.reportedGrossWeight!.toFixed(3)} kg)
+                            </button>
+                          ) : (
+                            <span className="text-[10px] text-amber-300/90 font-medium">
+                              {zeroSlotIndices.length > 0
+                                ? `Cannot auto-fill ${zeroSlotIndices.length} missing slot(s): diff outside ${MIN_BAG_WEIGHT_KG}–${MAX_BAG_WEIGHT_KG} kg/bag`
+                                : 'Diff > 5 kg: verify rows manually'}
+                            </span>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })()}
               </div>
 
               {/* Scrollable Extracted Bags Grid */}
@@ -657,6 +760,12 @@ export const CameraCaptureModal: React.FC<CameraCaptureModalProps> = ({
                   </div>
                 </div>
 
+                {selectedWeight.trim() !== '' && !isSingleWeightValid && (
+                  <p className="text-[11px] text-rose-400 font-semibold">
+                    Weight must be greater than 0 and at most {MAX_BAG_WEIGHT_KG} kg.
+                  </p>
+                )}
+
                 {ocrResult && ocrResult.candidates.length > 0 && (
                   <div className="pt-1 border-t border-slate-700/60 space-y-1">
                     <span className="text-[10px] text-slate-400 font-semibold block">
@@ -694,13 +803,36 @@ export const CameraCaptureModal: React.FC<CameraCaptureModalProps> = ({
                 <button
                   type="button"
                   onClick={handleConfirm}
-                  disabled={!selectedWeight || parseFloat(selectedWeight) <= 0}
+                  disabled={!isSingleWeightValid}
                   className="flex-1 py-2.5 px-4 bg-emerald-600 hover:bg-emerald-500 active:bg-emerald-700 disabled:opacity-50 text-white rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-1.5 shadow-lg shadow-emerald-600/30 cursor-pointer"
                 >
                   <Check className="h-4 w-4" />
                   <span>Use This Weight</span>
                 </button>
               </div>
+            </div>
+          )}
+
+          {/* Collapsible Raw OCR Diagnostic Viewer */}
+          {capturedImage && !isProcessing && ocrResult && (
+            <div className="bg-slate-800/70 border border-slate-700/80 rounded-xl overflow-hidden">
+              <button
+                type="button"
+                onClick={() => setShowRawOcr(prev => !prev)}
+                className="w-full px-3 py-2 flex items-center justify-between text-[11px] font-semibold text-slate-300 hover:text-white hover:bg-slate-800 transition-colors cursor-pointer"
+              >
+                <span>Raw OCR Text (Diagnostic)</span>
+                {showRawOcr ? (
+                  <ChevronUp className="h-3.5 w-3.5 text-slate-400" />
+                ) : (
+                  <ChevronDown className="h-3.5 w-3.5 text-slate-400" />
+                )}
+              </button>
+              {showRawOcr && (
+                <pre className="p-3 pt-2 text-[10px] font-mono text-slate-300 bg-slate-950/80 border-t border-slate-800 max-h-36 overflow-auto whitespace-pre-wrap break-words">
+                  {ocrResult.rawText || '(empty OCR output)'}
+                </pre>
+              )}
             </div>
           )}
         </div>

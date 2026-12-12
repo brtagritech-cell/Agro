@@ -25,6 +25,7 @@ import {
 import { type Transaction, isGoogleSheetsEnabled, getCurrentTenant } from '../services/sheetService';
 import { ViewWeightDetailsModal } from './ViewWeightDetailsModal';
 import { CameraCaptureModal } from './CameraCaptureModal';
+import { MAX_BAG_WEIGHT_KG } from '../services/ocrService';
 
 const getFirstThreeDigits = (num: number): number => {
   const intPartStr = Math.floor(num).toString();
@@ -246,7 +247,7 @@ export const SubUserDashboard: React.FC<SubUserDashboardProps> = ({
       const firstInvalidIdx = bagWeights.findIndex(isWeightInvalid);
       setFeedback({ 
         success: false, 
-        message: `Cannot add a new bag. Please correct invalid weight in Bag #${firstInvalidIdx + 1} (must be <= 60.000 kg and like .100, .200, .300).` 
+        message: `Cannot add a new bag. Please correct invalid weight in Bag #${firstInvalidIdx + 1} (must be <= ${MAX_BAG_WEIGHT_KG}.000 kg and like .100, .200, .300).` 
       });
       
       // Auto-scroll to the first invalid row
@@ -290,7 +291,7 @@ export const SubUserDashboard: React.FC<SubUserDashboardProps> = ({
     if (!value.trim()) return;
     
     const num = parseFloat(value);
-    if (!isNaN(num) && num > 0 && num <= 60 && /^\d+(\.[0-9]0*)?$/.test(value.trim())) {
+    if (!isNaN(num) && num > 0 && num <= MAX_BAG_WEIGHT_KG && /^\d+(\.[0-9]0*)?$/.test(value.trim())) {
       setBagWeights(prev => {
         const next = [...prev];
         next[idx] = num.toFixed(3);
@@ -301,7 +302,7 @@ export const SubUserDashboard: React.FC<SubUserDashboardProps> = ({
       // It has decimal format issues or is out of range!
       setFeedback({
         success: false,
-        message: `Bag #${idx + 1} has an invalid weight. Weights must be <= 60.000 kg and only allow decimals like .100, .200.`
+        message: `Bag #${idx + 1} has an invalid weight. Weights must be <= ${MAX_BAG_WEIGHT_KG}.000 kg and only allow decimals like .100, .200.`
       });
       // Auto-scroll directly to center this specific row
       setTimeout(() => {
@@ -327,8 +328,8 @@ export const SubUserDashboard: React.FC<SubUserDashboardProps> = ({
   const isWeightInvalid = (w: string): boolean => {
     if (!w.trim()) return false;
     const num = parseFloat(w);
-    // Reject weights above 60.000 kg as invalid
-    if (isNaN(num) || num <= 0 || num > 60) return true;
+    // Reject weights above MAX_BAG_WEIGHT_KG (70.000 kg) as invalid
+    if (isNaN(num) || num <= 0 || num > MAX_BAG_WEIGHT_KG) return true;
     return !/^\d+(\.[0-9]0*)?$/.test(w.trim());
   };
 
@@ -354,13 +355,13 @@ export const SubUserDashboard: React.FC<SubUserDashboardProps> = ({
       return;
     }
 
-    // Validate weights format (multiples of 0.1, max 60kg)
+    // Validate weights format (multiples of 0.1, max MAX_BAG_WEIGHT_KG)
     const hasInvalidWeights = bagWeights.some(isWeightInvalid);
     if (hasInvalidWeights) {
       const firstInvalidIdx = bagWeights.findIndex(isWeightInvalid);
       setFeedback({ 
         success: false, 
-        message: `Please correct invalid weight in Bag #${firstInvalidIdx + 1} (must be <= 60.000 kg and only allow decimals like .100, .200).` 
+        message: `Please correct invalid weight in Bag #${firstInvalidIdx + 1} (must be <= ${MAX_BAG_WEIGHT_KG}.000 kg and only allow decimals like .100, .200).` 
       });
 
       // Auto-scroll to the first invalid row
@@ -1228,8 +1229,8 @@ export const SubUserDashboard: React.FC<SubUserDashboardProps> = ({
                         <span>Bag Weights List (kg)</span>
                       </span>
 
-                      {/* Mobile & Tab View Only: Camera & Gallery Scan Options */}
-                      <div className="lg:hidden flex items-center gap-1">
+                      {/* Camera & Gallery Scan Options */}
+                      <div className="flex items-center gap-1">
                         <button
                           type="button"
                           onClick={() => openScanner('camera')}
@@ -1287,11 +1288,11 @@ export const SubUserDashboard: React.FC<SubUserDashboardProps> = ({
                           }`}
                         />
 
-                        {/* Mobile & Tab View Only: Camera Icon Button */}
+                        {/* Camera Icon Button */}
                         <button
                           type="button"
                           onClick={() => openScanner('camera', idx)}
-                          className="lg:hidden p-2 text-emerald-600 hover:text-emerald-700 bg-emerald-50 hover:bg-emerald-100 active:bg-emerald-200 border border-emerald-200/80 rounded-xl transition-all shrink-0 cursor-pointer shadow-2xs active:scale-95"
+                          className="p-2 text-emerald-600 hover:text-emerald-700 bg-emerald-50 hover:bg-emerald-100 active:bg-emerald-200 border border-emerald-200/80 rounded-xl transition-all shrink-0 cursor-pointer shadow-2xs active:scale-95"
                           title={`Open camera to snap scale for Bag #${idx + 1}`}
                         >
                           <Camera className="h-4 w-4" />
