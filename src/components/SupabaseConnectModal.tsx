@@ -131,6 +131,19 @@ ON CONFLICT (sub_url) DO UPDATE SET
   owner_id = EXCLUDED.owner_id,
   owner_password = EXCLUDED.owner_password;
 
+-- 6. Enable Realtime live sync on transactions and tenants (re-runnable)
+ALTER TABLE public.transactions REPLICA IDENTITY FULL;
+DO $$
+BEGIN
+  ALTER PUBLICATION supabase_realtime ADD TABLE public.transactions;
+EXCEPTION WHEN duplicate_object THEN NULL;
+END $$;
+DO $$
+BEGIN
+  ALTER PUBLICATION supabase_realtime ADD TABLE public.tenants;
+EXCEPTION WHEN duplicate_object THEN NULL;
+END $$;
+
 `;
 
 export const SupabaseConnectModal: React.FC<SupabaseConnectModalProps> = ({ isOpen, onClose, onConnected }) => {

@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef, useCallback } from 'react';
 import { LoginScreen } from './components/LoginScreen';
 import { OwnerDashboard } from './components/OwnerDashboard';
 import { MasterDataGrid } from './components/MasterDataGrid';
@@ -12,10 +12,15 @@ import {
   setScriptUrl, 
   getCurrentSubUrl, 
   getCurrentTenant,
+  getMockTransactions,
   fetchTenantsFromSupabase,
-  isSupabaseEnabled, 
+  isSupabaseEnabled,
+  mapDbTransactionRow,
+  upsertLocalTransactionCache,
+  removeLocalTransactionCache,
   type Transaction 
 } from './services/sheetService';
+import { supabase } from './services/supabaseClient';
 import { LogOut, LayoutDashboard, FileSpreadsheet, CheckCircle, AlertTriangle, X, Zap } from 'lucide-react';
 import { AdminDashboard } from './components/AdminDashboard';
 import { SupabaseConnectModal } from './components/SupabaseConnectModal';
@@ -27,8 +32,12 @@ const getSubRouteStorageKey = (prefix: string) => {
   return `${prefix}_${slug}`;
 };
 
+const sortTransactionsDesc = (list: Transaction[]): Transaction[] =>
+  [...list].sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime());
+
 function App() {
   const currentTenant = getCurrentTenant();
+  const [activeSubUrl, setActiveSubUrl] = useState<string>(() => getCurrentSubUrl());
   const [userRole, setUserRole] = useState<'Owner' | 'Sub-User' | null>(() => {
     const key = getSubRouteStorageKey('agrosync_user_role');
     return (sessionStorage.getItem(key) as 'Owner' | 'Sub-User') || null;
@@ -37,7 +46,9 @@ function App() {
     const key = getSubRouteStorageKey('agrosync_sub_user_name');
     return sessionStorage.getItem(key) || '';
   });
-  const [transactions, setTransactions] = useState<Transaction[]>([]);
+  const [transactions, setTransactions] = useState<Transaction[]>(() =>
+    sortTransactionsDesc(getMockTransactions())
+  );
   const [isLoading, setIsLoading] = useState(false);
   const [activeTab, setActiveTab] = useState<'dashboard' | 'ledger'>('dashboard');
   const [isAdminView, setIsAdminView] = useState<boolean>(false);
@@ -45,6 +56,53 @@ function App() {
   const [isLogoutModalOpen, setIsLogoutModalOpen] = useState<boolean>(false);
 
   const [toast, setToast] = useState<{ message: string; type: 'success' | 'error' | 'info' } | null>(null);
+
+  const inFlightLoadRef = useRef<Promise<void> | null>(null);
+  const lastMutationAtRef = useRef<number>(0);
+  const lastBackgroundSyncRef = useRef<number>(0);
+
+  const loadData = useCallback(async (options?: { silent?: boolean; force?: boolean }) => {
+    const isSilent = Boolean(options?.silent);
+    const isForce = Boolean(options?.force);
+
+    // Skip redundant post-mutation onRefresh() calls within 1.5s unless explicitly forced
+    if (!isForce && Date.now() - lastMutationAtRef.current < 1500) {
+      return;
+    }
+
+    if (inFlightLoadRef.current) {
+      return inFlightLoadRef.current;
+    }
+
+    const run = (async () => {
+      if (!isSilent) {
+        setIsLoading(true);
+      }
+      try {
+        const [, data] = await Promise.all([
+          isSupabaseEnabled()
+            ? fetchTenantsFromSupabase().catch((tErr) => {
+                console.warn('Tenants sync note:', tErr);
+                return null;
+              })
+            : Promise.resolve(null),
+          fetchTransactions()
+        ]);
+        setTransactions(sortTransactionsDesc(data));
+        lastBackgroundSyncRef.current = Date.now();
+      } catch (e) {
+        console.error('Failed loading data', e);
+      } finally {
+        if (!isSilent) {
+          setIsLoading(false);
+        }
+        inFlightLoadRef.current = null;
+      }
+    })();
+
+    inFlightLoadRef.current = run;
+    return run;
+  }, []);
 
   // Fetch transactions and check query params on mount
   useEffect(() => {
@@ -68,17 +126,19 @@ function App() {
     }
 
     // Check if current path/sub-url is /admin/
-    const currentSubUrl = getCurrentSubUrl();
-    if (currentSubUrl === '/admin/') {
+    const initialSubUrl = getCurrentSubUrl();
+    setActiveSubUrl(initialSubUrl);
+    if (initialSubUrl === '/admin/') {
       setIsAdminView(true);
     }
     
-    loadData();
+    void loadData({ force: true });
 
     // Listen to hash changes (switching between branch sub routes)
     const handleLocationChange = () => {
-      const activeSubUrl = getCurrentSubUrl();
-      if (activeSubUrl === '/admin/') {
+      const nextSubUrl = getCurrentSubUrl();
+      setActiveSubUrl(nextSubUrl);
+      if (nextSubUrl === '/admin/') {
         setIsAdminView(true);
       } else {
         setIsAdminView(false);
@@ -92,7 +152,8 @@ function App() {
 
       setUserRole(savedRole);
       setSubUserName(savedUser);
-      loadData();
+      setTransactions(sortTransactionsDesc(getMockTransactions()));
+      void loadData({ force: true });
     };
 
     window.addEventListener('hashchange', handleLocationChange);
@@ -101,30 +162,92 @@ function App() {
       window.removeEventListener('hashchange', handleLocationChange);
       window.removeEventListener('popstate', handleLocationChange);
     };
-  }, []);
+  }, [loadData]);
 
-  const loadData = async () => {
-    setIsLoading(true);
-    try {
-      if (isSupabaseEnabled()) {
-        try {
-          await fetchTenantsFromSupabase();
-        } catch (tErr) {
-          console.warn("Tenants sync note:", tErr);
-        }
-      }
-      const data = await fetchTransactions();
-      // Sort transactions by date descending, then timestamp descending
-      const sorted = [...data].sort((a, b) => {
-        return new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime();
-      });
-      setTransactions(sorted);
-    } catch (e) {
-      console.error("Failed loading data", e);
-    } finally {
-      setIsLoading(false);
+  // Real-time DB -> Application sync via Supabase Realtime + visibility/focus/online + lightweight background fallback
+  useEffect(() => {
+    if (!isSupabaseEnabled() || activeSubUrl === '/admin/') {
+      return;
     }
-  };
+
+    const currentSlug = activeSubUrl.replace(/\//g, '').toLowerCase();
+    const tenant = getCurrentTenant();
+    const defaultMark = tenant.marks[0] || 'BRT';
+
+    const channel = supabase
+      .channel(`agrosync-live-${currentSlug || 'root'}`)
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'transactions' },
+        (payload: any) => {
+          if (payload.eventType === 'DELETE') {
+            const deletedId = payload.old?.transaction_id;
+            if (!deletedId) return;
+            const cleanDeleted = String(deletedId).trim().toLowerCase();
+            removeLocalTransactionCache(deletedId);
+            setTransactions((prev) =>
+              prev.filter((t) => (t.transactionId || '').trim().toLowerCase() !== cleanDeleted)
+            );
+            return;
+          }
+
+          const row = payload.new;
+          if (!row) return;
+          const rowSlug = String(row.sub_url || activeSubUrl).replace(/\//g, '').toLowerCase();
+          if (rowSlug !== currentSlug) return;
+
+          setTransactions((prev) => {
+            const cleanId = String(row.transaction_id || '').trim().toLowerCase();
+            const existing = prev.find(
+              (t) => (t.transactionId || '').trim().toLowerCase() === cleanId
+            );
+            const mapped = mapDbTransactionRow(
+              row,
+              activeSubUrl,
+              defaultMark,
+              existing?.weightImage
+            );
+            upsertLocalTransactionCache(mapped);
+            const filtered = prev.filter(
+              (t) => (t.transactionId || '').trim().toLowerCase() !== cleanId
+            );
+            return sortTransactionsDesc([mapped, ...filtered]);
+          });
+        }
+      )
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'tenants' },
+        () => {
+          void fetchTenantsFromSupabase();
+        }
+      )
+      .subscribe();
+
+    const triggerCatchupSync = () => {
+      if (document.visibilityState === 'hidden') return;
+      if (Date.now() - lastBackgroundSyncRef.current < 2000) return;
+      void loadData({ silent: true, force: true });
+    };
+
+    window.addEventListener('focus', triggerCatchupSync);
+    window.addEventListener('online', triggerCatchupSync);
+    document.addEventListener('visibilitychange', triggerCatchupSync);
+
+    const pollInterval = window.setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        void loadData({ silent: true, force: true });
+      }
+    }, 10000);
+
+    return () => {
+      window.clearInterval(pollInterval);
+      window.removeEventListener('focus', triggerCatchupSync);
+      window.removeEventListener('online', triggerCatchupSync);
+      document.removeEventListener('visibilitychange', triggerCatchupSync);
+      void supabase.removeChannel(channel);
+    };
+  }, [activeSubUrl, loadData]);
 
   const handleLogin = (role: 'Owner' | 'Sub-User', name?: string) => {
     setUserRole(role);
@@ -138,7 +261,7 @@ function App() {
       setSubUserName('');
       sessionStorage.removeItem(userKey);
     }
-    loadData(); // Reload data on login to fetch latest sheet content
+    loadData({ force: true }); // Reload data on login to fetch latest sheet content
   };
 
   const handleLogout = () => {
@@ -180,15 +303,21 @@ function App() {
     }
     const cleanUrl = window.location.pathname + (params.toString() ? `?${params.toString()}` : '') + hash;
     window.history.replaceState({}, document.title, cleanUrl);
-    loadData();
+    loadData({ force: true });
   };
 
 
   const handleAddTransaction = async (tx: Omit<Transaction, 'totalValue'>) => {
-    setIsLoading(true);
+    lastMutationAtRef.current = Date.now();
     const result = await addTransaction(tx);
-    await loadData(); // Reload fresh state
-    setIsLoading(false);
+    if (result.data) {
+      const created = result.data;
+      setTransactions((prev) => {
+        const cleanId = (created.transactionId || '').trim().toLowerCase();
+        const filtered = prev.filter((t) => (t.transactionId || '').trim().toLowerCase() !== cleanId);
+        return sortTransactionsDesc([created, ...filtered]);
+      });
+    }
     setToast({
       message: result.message,
       type: result.success ? 'success' : 'error'
@@ -213,7 +342,7 @@ function App() {
     calculatedAmount?: number,
     weightImage?: string
   ) => {
-    setIsLoading(true);
+    lastMutationAtRef.current = Date.now();
     const result = await updateWeight(
       txId, 
       weightVal, 
@@ -231,16 +360,45 @@ function App() {
       calculatedAmount,
       weightImage
     );
-    await loadData(); // Reload fresh state
-    setIsLoading(false);
+    if (result.success) {
+      setTransactions((prev) =>
+        prev.map((item) => {
+          if (item.transactionId !== txId) return item;
+          if (result.data) return result.data;
+          return {
+            ...item,
+            ...(weightVal !== undefined && weightVal !== null ? { weight: weightVal } : {}),
+            ...(bags !== undefined && bags !== null ? { bags } : {}),
+            ...(rate !== undefined && rate !== null ? { subUserRate: rate } : {}),
+            ...(mark !== undefined && mark !== null ? { mark } : {}),
+            ...(totalValue !== undefined && totalValue !== null ? { totalValue } : {}),
+            ...(rateReason !== undefined && rateReason !== null ? { rateReason } : {}),
+            ...(lockedBy !== undefined && lockedBy !== null ? { lockedBy } : {}),
+            ...(subUserName !== undefined && subUserName !== null ? { subUserName } : {}),
+            ...(subUserTimestamp !== undefined && subUserTimestamp !== null ? { subUserTimestamp } : {}),
+            ...(grossWeight !== undefined && grossWeight !== null ? { grossWeight } : {}),
+            ...(bagsWeight !== undefined && bagsWeight !== null ? { bagsWeight } : {}),
+            ...(netWeight !== undefined && netWeight !== null ? { netWeight } : {}),
+            ...(calculatedAmount !== undefined && calculatedAmount !== null ? { calculatedAmount } : {}),
+            ...(weightImage !== undefined && weightImage !== null ? { weightImage } : {})
+          };
+        })
+      );
+    }
     return result;
   };
 
   const handleDeleteTransaction = async (txId: string) => {
-    setIsLoading(true);
+    lastMutationAtRef.current = Date.now();
+    const deletedBackup = transactions.find((t) => t.transactionId === txId);
+    setTransactions((prev) => prev.filter((t) => t.transactionId !== txId));
     const result = await deleteTransaction(txId);
-    await loadData();
-    setIsLoading(false);
+    if (!result.success && deletedBackup) {
+      setTransactions((prev) => {
+        if (prev.some((t) => t.transactionId === txId)) return prev;
+        return sortTransactionsDesc([deletedBackup, ...prev]);
+      });
+    }
     setToast({
       message: result.message,
       type: result.success ? 'success' : 'error'
@@ -249,18 +407,17 @@ function App() {
   };
 
   const handleEditTransaction = async (originalTxId: string, updatedData: Partial<Transaction>) => {
-    setIsLoading(true);
+    lastMutationAtRef.current = Date.now();
     const result = await editTransaction(originalTxId, updatedData);
     if (result.success && result.data) {
       const updatedItem = result.data;
-      setTransactions(prev => {
-        const filtered = prev.filter(t => (t.transactionId || '').trim().toLowerCase() !== originalTxId.trim().toLowerCase());
-        const next = [updatedItem, ...filtered];
-        return next.sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime());
+      setTransactions((prev) => {
+        const filtered = prev.filter(
+          (t) => (t.transactionId || '').trim().toLowerCase() !== originalTxId.trim().toLowerCase()
+        );
+        return sortTransactionsDesc([updatedItem, ...filtered]);
       });
     }
-    await loadData();
-    setIsLoading(false);
     setToast({
       message: result.message,
       type: result.success ? 'success' : 'error'
@@ -510,7 +667,7 @@ function App() {
       <SupabaseConnectModal
         isOpen={isDbModalOpen}
         onClose={() => setIsDbModalOpen(false)}
-        onConnected={loadData}
+        onConnected={() => void loadData({ force: true })}
       />
 
       {/* Logout Confirmation Modal */}

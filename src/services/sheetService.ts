@@ -386,65 +386,82 @@ export async function deleteBranch(subUrl: string): Promise<{ success: boolean; 
   return { success: true, message: `Branch "${normalized}" deleted successfully.` };
 }
 
-export async function fetchTenantsFromSupabase(): Promise<{ success: boolean; tenants: TenantConfig[]; message?: string }> {
+const TRANSACTION_BASE_COLUMNS =
+  'transaction_id,timestamp,date,lot,bags,rate,sub_user_rate,total_value,agent,mark,weight,rate_reason,locked_by,sub_url,sub_user_name,sub_user_timestamp,gross_weight,bags_weight,net_weight,calculated_amount' as const;
+const TRANSACTION_LIST_COLUMNS =
+  'transaction_id,timestamp,date,lot,bags,rate,sub_user_rate,total_value,agent,mark,weight,rate_reason,locked_by,sub_url,sub_user_name,sub_user_timestamp,gross_weight,bags_weight,net_weight,calculated_amount,storage_type,cold_storage_name' as const;
+
+let inFlightTenantsFetch: Promise<{ success: boolean; tenants: TenantConfig[]; message?: string }> | null = null;
+
+export function fetchTenantsFromSupabase(): Promise<{ success: boolean; tenants: TenantConfig[]; message?: string }> {
   if (!isSupabaseEnabled()) {
-    return { success: false, tenants: getTenants(), message: 'Supabase credentials not configured' };
+    return Promise.resolve({ success: false, tenants: getTenants(), message: 'Supabase credentials not configured' });
   }
 
-  try {
-    const { data: tenantData, error: tenantError } = await supabase
-      .from('tenants')
-      .select('*');
-
-    if (tenantError) {
-      throw new Error(tenantError.message);
-    }
-
-    if (tenantData && tenantData.length > 0) {
-      const mappedTenants: TenantConfig[] = tenantData.map(t => {
-        const subUserPasswords = t.sub_user_passwords || {};
-        const masterData = subUserPasswords._master_data || {};
-        const bagCost = t.bag_cost !== undefined && t.bag_cost !== null
-          ? Number(t.bag_cost)
-          : (masterData.bagCost !== undefined ? parseFloat(masterData.bagCost) : 25);
-        const taram = t.taram !== undefined && t.taram !== null
-          ? Number(t.taram)
-          : (masterData.taram !== undefined ? parseFloat(masterData.taram) : 1.100);
-        const companyName = t.company_name || masterData.companyName || '';
-        const defaultStorages = ['Balaji Cold Storage', 'Royal Agro Cold Storage'];
-        const coldStorages = (Array.isArray(t.cold_storages) && t.cold_storages.length > 0)
-          ? t.cold_storages 
-          : (Array.isArray(masterData.coldStorages) && masterData.coldStorages.length > 0)
-            ? masterData.coldStorages 
-            : defaultStorages;
-        return {
-          subUrl: t.sub_url,
-          companyName,
-          sheetUrl: '',
-          ownerId: t.owner_id,
-          ownerPassword: t.owner_password,
-          subUsers: t.sub_users || [],
-          subUserPasswords: t.sub_user_passwords || {},
-          marks: t.marks || [],
-          agents: t.agents || [],
-          coldStorages,
-          fullLink: t.full_link || '',
-          bagCost,
-          taram
-        };
-      });
-      localStorage.setItem(TENANTS_STORAGE_KEY, JSON.stringify(mappedTenants));
-      return { success: true, tenants: mappedTenants };
-    }
-
-    // If Supabase table is completely empty, sync local tenants to Supabase
-    const local = getTenants();
-    await syncBranchesToSheet(local);
-    return { success: true, tenants: local };
-  } catch (err: any) {
-    console.error('Failed to fetch tenants from Supabase:', err);
-    return { success: false, tenants: getTenants(), message: err?.message || String(err) };
+  if (inFlightTenantsFetch) {
+    return inFlightTenantsFetch;
   }
+
+  inFlightTenantsFetch = (async () => {
+    try {
+      const { data: tenantData, error: tenantError } = await supabase
+        .from('tenants')
+        .select('*');
+
+      if (tenantError) {
+        throw new Error(tenantError.message);
+      }
+
+      if (tenantData && tenantData.length > 0) {
+        const mappedTenants: TenantConfig[] = tenantData.map(t => {
+          const subUserPasswords = t.sub_user_passwords || {};
+          const masterData = subUserPasswords._master_data || {};
+          const bagCost = t.bag_cost !== undefined && t.bag_cost !== null
+            ? Number(t.bag_cost)
+            : (masterData.bagCost !== undefined ? parseFloat(masterData.bagCost) : 25);
+          const taram = t.taram !== undefined && t.taram !== null
+            ? Number(t.taram)
+            : (masterData.taram !== undefined ? parseFloat(masterData.taram) : 1.100);
+          const companyName = t.company_name || masterData.companyName || '';
+          const defaultStorages = ['Balaji Cold Storage', 'Royal Agro Cold Storage'];
+          const coldStorages = (Array.isArray(t.cold_storages) && t.cold_storages.length > 0)
+            ? t.cold_storages 
+            : (Array.isArray(masterData.coldStorages) && masterData.coldStorages.length > 0)
+              ? masterData.coldStorages 
+              : defaultStorages;
+          return {
+            subUrl: t.sub_url,
+            companyName,
+            sheetUrl: '',
+            ownerId: t.owner_id,
+            ownerPassword: t.owner_password,
+            subUsers: t.sub_users || [],
+            subUserPasswords: t.sub_user_passwords || {},
+            marks: t.marks || [],
+            agents: t.agents || [],
+            coldStorages,
+            fullLink: t.full_link || '',
+            bagCost,
+            taram
+          };
+        });
+        localStorage.setItem(TENANTS_STORAGE_KEY, JSON.stringify(mappedTenants));
+        return { success: true, tenants: mappedTenants };
+      }
+
+      // If Supabase table is completely empty, sync local tenants to Supabase
+      const local = getTenants();
+      await syncBranchesToSheet(local);
+      return { success: true, tenants: local };
+    } catch (err: any) {
+      console.error('Failed to fetch tenants from Supabase:', err);
+      return { success: false, tenants: getTenants(), message: err?.message || String(err) };
+    } finally {
+      inFlightTenantsFetch = null;
+    }
+  })();
+
+  return inFlightTenantsFetch;
 }
 
 export async function updateBranchConfiguration(
@@ -571,67 +588,152 @@ export function normalizeDateParts(dateStr: string): { yyyy: string; mm: string;
   return { yyyy: '', mm: '', dd: '', formatted: clean };
 }
 
-export async function fetchTransactions(): Promise<Transaction[]> {
+export function mapDbTransactionRow(
+  item: any,
+  fallbackSubUrl: string,
+  defaultMark: string,
+  cachedWeightImage?: string
+): Transaction {
+  const bags = parseInt(item.bags || '0', 10);
+  const rate = parseFloat(item.rate || '0');
+  const subUserRate =
+    item.sub_user_rate !== undefined && item.sub_user_rate !== null && item.sub_user_rate !== ''
+      ? parseFloat(item.sub_user_rate)
+      : undefined;
+  const isTxPending =
+    !item.sub_user_name ||
+    !String(item.sub_user_name).trim() ||
+    String(item.sub_user_name).toLowerCase() === 'pending' ||
+    !item.weight ||
+    !String(item.weight).trim();
+  const rawTotal = parseFloat(String(item.total_value || '0'));
+  const totalValue = isTxPending ? 0 : rawTotal > 0 ? rawTotal : bags * (subUserRate || rate);
+
+  return {
+    timestamp: item.timestamp || new Date().toISOString(),
+    transactionId: item.transaction_id || '',
+    date: String(item.date || ''),
+    lot: item.lot !== undefined && item.lot !== null ? item.lot.toString() : '0',
+    bags,
+    rate,
+    subUserRate,
+    totalValue,
+    agent: item.agent || '',
+    mark: item.mark || defaultMark || 'BRT',
+    weight: item.weight || '',
+    rateReason: item.rate_reason || '',
+    lockedBy: item.locked_by || '',
+    subUrl: item.sub_url || fallbackSubUrl,
+    subUserName: item.sub_user_name || '',
+    subUserTimestamp: item.sub_user_timestamp || '',
+    grossWeight: item.gross_weight ? parseFloat(String(item.gross_weight)) : undefined,
+    bagsWeight: item.bags_weight ? parseFloat(String(item.bags_weight)) : undefined,
+    netWeight: item.net_weight ? parseFloat(String(item.net_weight)) : undefined,
+    calculatedAmount: item.calculated_amount ? parseFloat(String(item.calculated_amount)) : undefined,
+    storageType: item.storage_type || item.storageType || 'NON AC',
+    coldStorageName:
+      item.storage_type === 'AC' || item.storageType === 'AC'
+        ? item.cold_storage_name || item.coldStorageName || ''
+        : '',
+    weightImage: item.weight_image || item.weightImage || cachedWeightImage || undefined
+  };
+}
+
+export function upsertLocalTransactionCache(tx: Transaction): void {
+  const txs = getMockTransactions();
+  const cleanId = (tx.transactionId || '').trim().toLowerCase();
+  const idx = txs.findIndex(t => (t.transactionId || '').trim().toLowerCase() === cleanId);
+  if (idx >= 0) {
+    txs[idx] = {
+      ...txs[idx],
+      ...tx,
+      weightImage: tx.weightImage || txs[idx].weightImage
+    };
+  } else {
+    txs.push(tx);
+  }
+  saveMockTransactions(txs);
+}
+
+export function removeLocalTransactionCache(transactionId: string): void {
+  const txs = getMockTransactions();
+  const cleanId = (transactionId || '').trim().toLowerCase();
+  const filtered = txs.filter(t => (t.transactionId || '').trim().toLowerCase() !== cleanId);
+  saveMockTransactions(filtered);
+}
+
+export async function fetchTransactionWeightImage(transactionId: string): Promise<string | null> {
+  if (!isSupabaseEnabled() || !transactionId) return null;
+  try {
+    const { data, error } = await supabase
+      .from('transactions')
+      .select('weight_image')
+      .eq('transaction_id', transactionId)
+      .maybeSingle();
+
+    if (error || !data) return null;
+    const img = (data as { weight_image?: string | null }).weight_image || null;
+    if (img) {
+      const cached = getMockTransactions();
+      const idx = cached.findIndex(t => t.transactionId === transactionId);
+      if (idx >= 0) {
+        cached[idx].weightImage = img;
+        saveMockTransactions(cached);
+      }
+    }
+    return img;
+  } catch {
+    return null;
+  }
+}
+
+export async function fetchTransactions(options?: {
+  includeImages?: boolean;
+  syncTenants?: boolean;
+}): Promise<Transaction[]> {
   const currentTenant = getCurrentTenant();
+  const includeImages = options?.includeImages ?? false;
+  const syncTenants = options?.syncTenants ?? false;
 
   if (!isSupabaseEnabled()) {
     return getMockTransactions();
   }
 
   try {
-    // 1. Asynchronously sync all tenants configuration from Supabase to keep local storage updated
-    const { data: tenantData, error: tenantError } = await supabase
-      .from('tenants')
-      .select('*');
-
-    if (!tenantError && tenantData) {
-      const mappedTenants: TenantConfig[] = tenantData.map(t => {
-        const subUserPasswords = t.sub_user_passwords || {};
-        const masterData = subUserPasswords._master_data || {};
-        const bagCost = t.bag_cost !== undefined && t.bag_cost !== null
-          ? Number(t.bag_cost)
-          : (masterData.bagCost !== undefined ? parseFloat(masterData.bagCost) : 25);
-        const taram = t.taram !== undefined && t.taram !== null
-          ? Number(t.taram)
-          : (masterData.taram !== undefined ? parseFloat(masterData.taram) : 1.100);
-        const companyName = t.company_name || masterData.companyName || '';
-        const defaultStorages = ['Balaji Cold Storage', 'Royal Agro Cold Storage'];
-        const coldStorages = (Array.isArray(t.cold_storages) && t.cold_storages.length > 0)
-          ? t.cold_storages 
-          : (Array.isArray(masterData.coldStorages) && masterData.coldStorages.length > 0)
-            ? masterData.coldStorages 
-            : defaultStorages;
-        return {
-          subUrl: t.sub_url,
-          companyName,
-          sheetUrl: '',
-          ownerId: t.owner_id,
-          ownerPassword: t.owner_password,
-          subUsers: t.sub_users || [],
-          subUserPasswords: t.sub_user_passwords || {},
-          marks: t.marks || [],
-          agents: t.agents || [],
-          coldStorages,
-          fullLink: t.full_link || '',
-          bagCost,
-          taram
-        };
-      });
-      localStorage.setItem(TENANTS_STORAGE_KEY, JSON.stringify(mappedTenants));
+    if (syncTenants) {
+      await fetchTenantsFromSupabase();
     }
 
-    // 2. Fetch Transactions from Supabase STRICTLY for this sub route
+    // Fetch Transactions from Supabase STRICTLY for this sub route
     const currentSubUrl = normalizeSubUrl(currentTenant.subUrl);
     const subUrlWithoutSlash = currentSubUrl.endsWith('/') ? currentSubUrl.slice(0, -1) : currentSubUrl;
     const rawSubSlug = currentSubUrl.replace(/\//g, '');
+    const subFilter = `sub_url.ilike.${currentSubUrl},sub_url.ilike.${subUrlWithoutSlash},sub_url.eq.${rawSubSlug}`;
 
-    // Strictly match only this sub route's transactions (e.g. "/BRT/" or "/BRT" or "BRT")
-    let query = supabase
-      .from('transactions')
-      .select('*')
-      .or(`sub_url.ilike.${currentSubUrl},sub_url.ilike.${subUrlWithoutSlash},sub_url.eq.${rawSubSlug}`);
+    let data: any[] | null = null;
+    let error: { message?: string } | null = null;
 
-    const { data, error } = await query;
+    if (includeImages) {
+      const res = await supabase.from('transactions').select('*').or(subFilter);
+      data = res.data;
+      error = res.error;
+    } else {
+      const res = await supabase.from('transactions').select(TRANSACTION_LIST_COLUMNS).or(subFilter);
+      data = res.data;
+      error = res.error;
+
+      if (
+        error?.message &&
+        (error.message.includes('storage_type') || error.message.includes('cold_storage_name'))
+      ) {
+        const fallbackRes = await supabase
+          .from('transactions')
+          .select(TRANSACTION_BASE_COLUMNS)
+          .or(subFilter);
+        data = fallbackRes.data;
+        error = fallbackRes.error;
+      }
+    }
 
     if (error) {
       throw new Error(error.message);
@@ -642,41 +744,27 @@ export async function fetchTransactions(): Promise<Transaction[]> {
     }
 
     const currentSlug = rawSubSlug.toLowerCase();
+    const defaultMark = currentTenant.marks[0] || 'BRT';
+
+    // Preserve any locally cached scale photos when list query omits weight_image
+    const cachedImageMap = new Map<string, string>();
+    if (!includeImages) {
+      for (const cachedTx of getMockTransactions()) {
+        if (cachedTx.weightImage) {
+          cachedImageMap.set(cachedTx.transactionId, cachedTx.weightImage);
+        }
+      }
+    }
 
     const formatted: Transaction[] = (data || [])
-      .map((item: any) => {
-        const bags = parseInt(item.bags || '0', 10);
-        const rate = parseFloat(item.rate || '0');
-        const subUserRate = item.sub_user_rate !== undefined && item.sub_user_rate !== null && item.sub_user_rate !== "" ? parseFloat(item.sub_user_rate) : undefined;
-        const isTxPending = !item.sub_user_name || !String(item.sub_user_name).trim() || String(item.sub_user_name).toLowerCase() === 'pending' || !item.weight || !String(item.weight).trim();
-        const rawTotal = parseFloat(String(item.total_value || '0'));
-        const totalValue = isTxPending ? 0 : (rawTotal > 0 ? rawTotal : (bags * (subUserRate || rate)));
-        return {
-          timestamp: item.timestamp || new Date().toISOString(),
-          transactionId: item.transaction_id || '',
-          date: String(item.date || ''),
-          lot: (item.lot !== undefined && item.lot !== null) ? item.lot.toString() : '0',
-          bags: bags,
-          rate: rate,
-          subUserRate: subUserRate,
-          totalValue: totalValue,
-          agent: item.agent || '',
-          mark: item.mark || currentTenant.marks[0] || 'BRT',
-          weight: item.weight || '',
-          rateReason: item.rate_reason || '',
-          lockedBy: item.locked_by || '',
-          subUrl: item.sub_url || currentSubUrl,
-          subUserName: item.sub_user_name || '',
-          subUserTimestamp: item.sub_user_timestamp || '',
-          grossWeight: item.gross_weight ? parseFloat(String(item.gross_weight)) : undefined,
-          bagsWeight: item.bags_weight ? parseFloat(String(item.bags_weight)) : undefined,
-          netWeight: item.net_weight ? parseFloat(String(item.net_weight)) : undefined,
-          calculatedAmount: item.calculated_amount ? parseFloat(String(item.calculated_amount)) : undefined,
-          storageType: item.storage_type || item.storageType || 'NON AC',
-          coldStorageName: (item.storage_type === 'AC' || item.storageType === 'AC') ? (item.cold_storage_name || item.coldStorageName || '') : '',
-          weightImage: item.weight_image || item.weightImage || undefined
-        };
-      })
+      .map((item: any) =>
+        mapDbTransactionRow(
+          item,
+          currentSubUrl,
+          defaultMark,
+          cachedImageMap.get(item.transaction_id)
+        )
+      )
       // Absolute guarantee: filter strictly by current sub route slug in memory
       .filter((tx: Transaction) => {
         if (!tx.subUrl) return false;
@@ -876,29 +964,33 @@ export async function updateWeight(
   netWeight?: number,
   calculatedAmount?: number,
   weightImage?: string
-): Promise<{ success: boolean; message: string }> {
-  
+): Promise<{ success: boolean; message: string; data?: Transaction }> {
+  const applyLocalPatch = (txs: Transaction[], idx: number): Transaction => {
+    if (weight !== undefined && weight !== null) txs[idx].weight = weight;
+    if (bags !== undefined && bags !== null) txs[idx].bags = bags;
+    if (subUserRate !== undefined && subUserRate !== null) txs[idx].subUserRate = subUserRate;
+    if (mark !== undefined && mark !== null) txs[idx].mark = mark;
+    txs[idx].totalValue =
+      totalValue !== undefined ? totalValue : txs[idx].bags * (txs[idx].subUserRate || txs[idx].rate);
+    txs[idx].rateReason = rateReason || '';
+    if (lockedBy !== undefined && lockedBy !== null) txs[idx].lockedBy = lockedBy;
+    if (subUserName !== undefined && subUserName !== null) txs[idx].subUserName = subUserName;
+    if (subUserTimestamp !== undefined && subUserTimestamp !== null) txs[idx].subUserTimestamp = subUserTimestamp;
+    if (grossWeight !== undefined && grossWeight !== null) txs[idx].grossWeight = grossWeight;
+    if (bagsWeight !== undefined && bagsWeight !== null) txs[idx].bagsWeight = bagsWeight;
+    if (netWeight !== undefined && netWeight !== null) txs[idx].netWeight = netWeight;
+    if (calculatedAmount !== undefined && calculatedAmount !== null) txs[idx].calculatedAmount = calculatedAmount;
+    if (weightImage !== undefined && weightImage !== null) txs[idx].weightImage = weightImage;
+    return txs[idx];
+  };
+
   if (!isSupabaseEnabled()) {
     const txs = getMockTransactions();
     const index = txs.findIndex(t => t.transactionId === transactionId);
     if (index !== -1) {
-      if (weight !== undefined && weight !== null) txs[index].weight = weight;
-      if (bags !== undefined && bags !== null) txs[index].bags = bags;
-      if (subUserRate !== undefined && subUserRate !== null) txs[index].subUserRate = subUserRate;
-      if (mark !== undefined && mark !== null) txs[index].mark = mark;
-      txs[index].totalValue = totalValue !== undefined ? totalValue : (txs[index].bags * (txs[index].subUserRate || txs[index].rate));
-      txs[index].rateReason = rateReason || "";
-      if (lockedBy !== undefined && lockedBy !== null) txs[index].lockedBy = lockedBy;
-      if (subUserName !== undefined && subUserName !== null) txs[index].subUserName = subUserName;
-      if (subUserTimestamp !== undefined && subUserTimestamp !== null) txs[index].subUserTimestamp = subUserTimestamp;
-      if (grossWeight !== undefined && grossWeight !== null) txs[index].grossWeight = grossWeight;
-      if (bagsWeight !== undefined && bagsWeight !== null) txs[index].bagsWeight = bagsWeight;
-      if (netWeight !== undefined && netWeight !== null) txs[index].netWeight = netWeight;
-      if (calculatedAmount !== undefined && calculatedAmount !== null) txs[index].calculatedAmount = calculatedAmount;
-      if (weightImage !== undefined && weightImage !== null) txs[index].weightImage = weightImage;
-      
+      const updatedTx = applyLocalPatch(txs, index);
       saveMockTransactions(txs);
-      return { success: true, message: 'Ledger details updated in local database (Mock Mode)' };
+      return { success: true, message: 'Ledger details updated in local database (Mock Mode)', data: updatedTx };
     }
     return { success: false, message: 'Transaction ID not found in local database' };
   }
@@ -946,25 +1038,13 @@ export async function updateWeight(
     // Sync state locally too
     const txs = getMockTransactions();
     const index = txs.findIndex(t => t.transactionId === transactionId);
+    let updatedTx: Transaction | undefined;
     if (index !== -1) {
-      if (weight !== undefined && weight !== null) txs[index].weight = weight;
-      if (bags !== undefined && bags !== null) txs[index].bags = bags;
-      if (subUserRate !== undefined && subUserRate !== null) txs[index].subUserRate = subUserRate;
-      if (mark !== undefined && mark !== null) txs[index].mark = mark;
-      txs[index].totalValue = totalValue !== undefined ? totalValue : (txs[index].bags * (txs[index].subUserRate || txs[index].rate));
-      txs[index].rateReason = rateReason || "";
-      if (lockedBy !== undefined && lockedBy !== null) txs[index].lockedBy = lockedBy;
-      if (subUserName !== undefined && subUserName !== null) txs[index].subUserName = subUserName;
-      if (subUserTimestamp !== undefined && subUserTimestamp !== null) txs[index].subUserTimestamp = subUserTimestamp;
-      if (grossWeight !== undefined && grossWeight !== null) txs[index].grossWeight = grossWeight;
-      if (bagsWeight !== undefined && bagsWeight !== null) txs[index].bagsWeight = bagsWeight;
-      if (netWeight !== undefined && netWeight !== null) txs[index].netWeight = netWeight;
-      if (calculatedAmount !== undefined && calculatedAmount !== null) txs[index].calculatedAmount = calculatedAmount;
-      if (weightImage !== undefined && weightImage !== null) txs[index].weightImage = weightImage;
+      updatedTx = applyLocalPatch(txs, index);
       saveMockTransactions(txs);
     }
 
-    return { success: true, message: 'Ledger details saved to Supabase' };
+    return { success: true, message: 'Ledger details saved to Supabase', data: updatedTx };
   } catch (error) {
     console.error('Failed to update ledger in Supabase. Saving locally:', error);
     
@@ -972,23 +1052,9 @@ export async function updateWeight(
     const txs = getMockTransactions();
     const index = txs.findIndex(t => t.transactionId === transactionId);
     if (index !== -1) {
-      if (weight !== undefined && weight !== null) txs[index].weight = weight;
-      if (bags !== undefined && bags !== null) txs[index].bags = bags;
-      if (subUserRate !== undefined && subUserRate !== null) txs[index].subUserRate = subUserRate;
-      if (mark !== undefined && mark !== null) txs[index].mark = mark;
-      txs[index].totalValue = totalValue !== undefined ? totalValue : (txs[index].bags * (txs[index].subUserRate || txs[index].rate));
-      txs[index].rateReason = rateReason || "";
-      if (lockedBy !== undefined && lockedBy !== null) txs[index].lockedBy = lockedBy;
-      if (subUserName !== undefined && subUserName !== null) txs[index].subUserName = subUserName;
-      if (subUserTimestamp !== undefined && subUserTimestamp !== null) txs[index].subUserTimestamp = subUserTimestamp;
-      if (grossWeight !== undefined && grossWeight !== null) txs[index].grossWeight = grossWeight;
-      if (bagsWeight !== undefined && bagsWeight !== null) txs[index].bagsWeight = bagsWeight;
-      if (netWeight !== undefined && netWeight !== null) txs[index].netWeight = netWeight;
-      if (calculatedAmount !== undefined && calculatedAmount !== null) txs[index].calculatedAmount = calculatedAmount;
-      if (weightImage !== undefined && weightImage !== null) txs[index].weightImage = weightImage;
+      const updatedTx = applyLocalPatch(txs, index);
       saveMockTransactions(txs);
-      saveMockTransactions(txs);
-      return { success: true, message: 'Offline update: ledger details saved to local database' };
+      return { success: true, message: 'Offline update: ledger details saved to local database', data: updatedTx };
     }
     return { success: false, message: 'Failed to update ledger (network error + local ID missing)' };
   }

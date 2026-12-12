@@ -58,7 +58,13 @@ let activeClient: SupabaseClient | null = null;
 function recreateClient(): SupabaseClient {
   const { url, anonKey } = getSupabaseCredentials();
   if (url && anonKey) {
-    activeClient = createClient(url, anonKey);
+    activeClient = createClient(url, anonKey, {
+      realtime: {
+        params: {
+          eventsPerSecond: 10
+        }
+      }
+    });
   } else {
     activeClient = createClient('https://placeholder-url.supabase.co', 'placeholder-key');
   }

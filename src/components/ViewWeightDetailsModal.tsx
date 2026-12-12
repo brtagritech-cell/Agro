@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { createPortal } from 'react-dom';
 import { X, Scale, Info, Printer, User, Snowflake, Camera, Eye } from 'lucide-react';
 import type { Transaction } from '../services/sheetService';
-import { getCurrentTenant } from '../services/sheetService';
+import { getCurrentTenant, fetchTransactionWeightImage } from '../services/sheetService';
 
 interface ViewWeightDetailsModalProps {
   transaction: Transaction;
@@ -24,6 +24,24 @@ export const ViewWeightDetailsModal: React.FC<ViewWeightDetailsModalProps> = ({
   const bagCost = currentTenant?.bagCost ?? 25;
   const taram = currentTenant?.taram ?? 1.100;
   const [isImagePreviewOpen, setIsImagePreviewOpen] = useState(false);
+  const [lazyWeightImage, setLazyWeightImage] = useState<string | null>(transaction.weightImage || null);
+
+  React.useEffect(() => {
+    setLazyWeightImage(transaction.weightImage || null);
+    if (!transaction.weightImage && transaction.transactionId) {
+      let active = true;
+      void fetchTransactionWeightImage(transaction.transactionId).then((img) => {
+        if (active && img) {
+          setLazyWeightImage(img);
+        }
+      });
+      return () => {
+        active = false;
+      };
+    }
+  }, [transaction.transactionId, transaction.weightImage]);
+
+  const effectiveWeightImage = transaction.weightImage || lazyWeightImage;
 
   const handlePrint = () => {
     window.print();
@@ -333,7 +351,7 @@ export const ViewWeightDetailsModal: React.FC<ViewWeightDetailsModalProps> = ({
             )}
 
             {/* Weighing Scale Proof Photo */}
-            {transaction.weightImage && (
+            {effectiveWeightImage && (
               <div className="bg-emerald-50/70 border border-emerald-200/90 p-3 rounded-2xl flex items-center justify-between gap-3 text-xs shadow-2xs">
                 <div className="flex items-center gap-3 min-w-0">
                   <div 
@@ -341,7 +359,7 @@ export const ViewWeightDetailsModal: React.FC<ViewWeightDetailsModalProps> = ({
                     className="w-12 h-12 rounded-xl overflow-hidden border border-emerald-300 shrink-0 cursor-pointer hover:opacity-90 relative group shadow-2xs"
                     title="Click to view full weighing scale photo"
                   >
-                    <img src={transaction.weightImage} alt="Weighing Scale Proof" className="w-full h-full object-cover" />
+                    <img src={effectiveWeightImage} alt="Weighing Scale Proof" className="w-full h-full object-cover" />
                     <div className="absolute inset-0 bg-black/25 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity">
                       <Eye className="w-4 h-4 text-white" />
                     </div>
@@ -427,7 +445,7 @@ export const ViewWeightDetailsModal: React.FC<ViewWeightDetailsModalProps> = ({
       </div>
 
       {/* Scale Proof Photo Lightbox */}
-      {isImagePreviewOpen && transaction.weightImage && (
+      {isImagePreviewOpen && effectiveWeightImage && (
         <div className="fixed inset-0 z-50 bg-black/85 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4 animate-fade-in">
           <div className="relative max-w-lg w-full bg-slate-900 rounded-3xl overflow-hidden shadow-2xl border border-slate-800 flex flex-col max-h-[90vh]">
             <div className="flex items-center justify-between px-4 py-3 border-b border-slate-800">
@@ -444,7 +462,7 @@ export const ViewWeightDetailsModal: React.FC<ViewWeightDetailsModalProps> = ({
               </button>
             </div>
             <div className="p-2 flex-1 overflow-auto flex items-center justify-center bg-black/40">
-              <img src={transaction.weightImage} alt="Scale Proof" className="max-h-[70vh] w-auto object-contain rounded-xl" />
+              <img src={effectiveWeightImage} alt="Scale Proof" className="max-h-[70vh] w-auto object-contain rounded-xl" />
             </div>
             <div className="p-3 bg-slate-900 border-t border-slate-800 flex justify-end">
               <button
