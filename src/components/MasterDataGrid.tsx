@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { 
   Search, 
@@ -15,7 +15,9 @@ import {
   Pencil,
   Trash2,
   Plus,
-  Snowflake
+  Snowflake,
+  Eye,
+  X
 } from 'lucide-react';
 import { 
   type Transaction, 
@@ -31,6 +33,8 @@ import { ViewWeightDetailsModal } from './ViewWeightDetailsModal';
 import { EditTransactionModal } from './EditTransactionModal';
 import { DeleteConfirmModal } from './DeleteConfirmModal';
 import { AddTransactionModal } from './AddTransactionModal';
+import { SelectedLotsPrintSheet } from './SelectedLotsPrintSheet';
+import { getTransactionWeightSummary } from '../utils/weightUtils';
 
 const getTodayISTString = (): string => {
   try {
@@ -121,11 +125,16 @@ export const MasterDataGrid: React.FC<MasterDataGridProps> = ({
   }, [viewingTx, transactions]);
   const [autoPrintSlip, setAutoPrintSlip] = useState(false);
   const [isPrintingLedger, setIsPrintingLedger] = useState(false);
+  const [selectedTxIds, setSelectedTxIds] = useState<Set<string>>(() => new Set());
+  const [isPrintingSelectedWeights, setIsPrintingSelectedWeights] = useState(false);
+  const [isSelectedPreviewOpen, setIsSelectedPreviewOpen] = useState(false);
+  const selectAllCheckboxRef = useRef<HTMLInputElement>(null);
   const [editingTx, setEditingTx] = useState<Transaction | null>(null);
   const [deletingTx, setDeletingTx] = useState<Transaction | null>(null);
   const currentTenant = getCurrentTenant();
 
   const handlePrintLedger = () => {
+    setIsPrintingSelectedWeights(false);
     setIsPrintingLedger(true);
     setTimeout(() => {
       window.print();
@@ -261,49 +270,104 @@ export const MasterDataGrid: React.FC<MasterDataGridProps> = ({
   });
 
   const taram = currentTenant?.taram ?? 1.100;
+  const bagCost = currentTenant?.bagCost ?? 25;
 
   // Helper to get net weight in kg for a transaction (matches ViewWeightDetailsModal calculation)
   const getTxNetWeightKg = (tx: Transaction): number | null => {
-    const hasWeightText = Boolean(tx.weight && tx.weight.trim());
-    const hasGross = tx.grossWeight !== undefined && tx.grossWeight !== null && !isNaN(tx.grossWeight) && tx.grossWeight > 0;
-    const hasNet = tx.netWeight !== undefined && tx.netWeight !== null && !isNaN(tx.netWeight) && tx.netWeight > 0;
+    const summary = getTransactionWeightSummary(tx, taram, bagCost);
+    return summary.isWeighed ? summary.netWeight : null;
+  };
 
-    if (!hasWeightText && !hasGross && !hasNet) {
-      return null;
+  // Multi-lot selection derived state & handlers
+  const allFilteredSelected =
+    filteredTransactions.length > 0 &&
+    filteredTransactions.every((tx) => selectedTxIds.has(tx.transactionId));
+  const someFilteredSelected = filteredTransactions.some((tx) =>
+    selectedTxIds.has(tx.transactionId)
+  );
+
+  useEffect(() => {
+    if (selectAllCheckboxRef.current) {
+      selectAllCheckboxRef.current.indeterminate = someFilteredSelected && !allFilteredSelected;
     }
+  }, [someFilteredSelected, allFilteredSelected]);
 
-    if (tx.netWeight !== undefined && tx.netWeight !== null && !isNaN(tx.netWeight) && (tx.netWeight > 0 || hasWeightText || hasGross)) {
-      return tx.netWeight;
-    }
-
-    let bagCount = tx.bags || 0;
-    let gross = 0;
-
-    if (hasWeightText) {
-      const match = tx.weight.match(/\[(.*?)\]/);
-      if (match && match[1]) {
-        const weights = match[1].split(',').map(s => s.trim()).filter(Boolean);
-        if (weights.length > 0) {
-          bagCount = weights.length;
-          gross = weights.reduce((sum, w) => sum + (parseFloat(w) || 0), 0);
-        }
+  const selectedTransactions = useMemo(() => {
+    if (selectedTxIds.size === 0) return [];
+    const seen = new Set<string>();
+    const ordered: Transaction[] = [];
+    filteredTransactions.forEach((tx) => {
+      if (selectedTxIds.has(tx.transactionId) && !seen.has(tx.transactionId)) {
+        ordered.push(tx);
+        seen.add(tx.transactionId);
       }
-      if (gross <= 0) {
-        const raw = tx.weight.split('[')[0].replace(/[^\d.]/g, '');
-        const parsed = parseFloat(raw);
-        if (!isNaN(parsed)) gross = parsed;
+    });
+    transactions.forEach((tx) => {
+      if (selectedTxIds.has(tx.transactionId) && !seen.has(tx.transactionId)) {
+        ordered.push(tx);
+        seen.add(tx.transactionId);
       }
-    }
+    });
+    return ordered;
+  }, [selectedTxIds, filteredTransactions, transactions]);
 
-    if (gross <= 0 && hasGross) {
-      gross = tx.grossWeight!;
-    }
+  const selectedTotals = useMemo(() => {
+    let totalBags = 0;
+    let totalNetWeight = 0;
+    let weighedCount = 0;
+    selectedTransactions.forEach((tx) => {
+      const s = getTransactionWeightSummary(tx, taram, bagCost);
+      totalBags += s.totalBags;
+      if (s.isWeighed) {
+        weighedCount += 1;
+        totalNetWeight += s.netWeight;
+      }
+    });
+    return { totalBags, totalNetWeight, weighedCount };
+  }, [selectedTransactions, taram, bagCost]);
 
-    const tare = tx.bagsWeight !== undefined && tx.bagsWeight !== null && !isNaN(tx.bagsWeight)
-      ? tx.bagsWeight
-      : (bagCount * taram);
+  const toggleSelectTx = (transactionId: string) => {
+    setSelectedTxIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(transactionId)) {
+        next.delete(transactionId);
+      } else {
+        next.add(transactionId);
+      }
+      return next;
+    });
+  };
 
-    return Math.max(0, gross - tare);
+  const toggleSelectAllFiltered = () => {
+    setSelectedTxIds((prev) => {
+      const next = new Set(prev);
+      if (allFilteredSelected) {
+        filteredTransactions.forEach((tx) => next.delete(tx.transactionId));
+      } else {
+        filteredTransactions.forEach((tx) => next.add(tx.transactionId));
+      }
+      return next;
+    });
+  };
+
+  const clearSelection = () => {
+    setSelectedTxIds(new Set());
+    setIsSelectedPreviewOpen(false);
+  };
+
+  const handlePrintSelectedWeights = () => {
+    if (selectedTransactions.length === 0) return;
+    setIsPrintingLedger(false);
+    setIsPrintingSelectedWeights(true);
+    setTimeout(() => {
+      const cleanup = () => {
+        setIsPrintingSelectedWeights(false);
+        window.removeEventListener('afterprint', cleanup);
+      };
+      window.addEventListener('afterprint', cleanup);
+      window.print();
+      setTimeout(cleanup, 3000);
+    }, 150);
   };
 
   // Calculate Metrics (Total Value only consolidates verified/completed sub-user transactions)
@@ -890,6 +954,58 @@ export const MasterDataGrid: React.FC<MasterDataGridProps> = ({
             </button>
           )}
         </div>
+
+        {/* Multi-Lot Selection Action Bar */}
+        {selectedTransactions.length > 0 && (
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 pt-2.5 border-t border-indigo-100 bg-indigo-50/70 -mx-1 px-3 py-2.5 rounded-xl">
+            <div className="flex items-center gap-2 flex-wrap">
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-indigo-600 text-white text-xs font-bold shadow-2xs">
+                <span>{selectedTransactions.length} {selectedTransactions.length === 1 ? 'Lot' : 'Lots'} Selected</span>
+              </span>
+              {selectedTransactions.length <= 5 && (
+                <span className="text-xs font-mono font-semibold text-indigo-900">
+                  ({selectedTransactions.map((t) => `Lot #${t.lot}`).join(', ')})
+                </span>
+              )}
+              <span className="text-xs font-mono font-bold text-slate-700 bg-white/90 px-2 py-0.5 rounded border border-indigo-200/80">
+                {selectedTotals.totalBags} Bags
+              </span>
+              <span className="text-xs font-mono font-bold text-emerald-800 bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200">
+                Net: {selectedTotals.totalNetWeight.toFixed(3)} kg
+              </span>
+            </div>
+
+            <div className="flex items-center gap-2 flex-wrap">
+              <button
+                type="button"
+                onClick={() => setIsSelectedPreviewOpen(true)}
+                className="px-3 py-1.5 bg-white hover:bg-indigo-100/70 text-indigo-700 border border-indigo-200 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer shadow-2xs"
+                title="Preview Selected Lots Weight Sheet"
+              >
+                <Eye className="h-3.5 w-3.5" />
+                <span>Preview</span>
+              </button>
+              <button
+                type="button"
+                onClick={handlePrintSelectedWeights}
+                className="px-3.5 py-1.5 bg-indigo-600 hover:bg-indigo-700 active:bg-indigo-800 text-white rounded-xl text-xs font-bold transition-all shadow-sm flex items-center gap-1.5 cursor-pointer"
+                title="Print Selected Lots Weights in Single Paper"
+              >
+                <Printer className="h-3.5 w-3.5" />
+                <span>Print Weights ({selectedTransactions.length})</span>
+              </button>
+              <button
+                type="button"
+                onClick={clearSelection}
+                className="px-2.5 py-1.5 bg-white hover:bg-rose-50 text-slate-600 hover:text-rose-700 border border-slate-200 rounded-xl text-xs font-semibold transition-all flex items-center gap-1 cursor-pointer"
+                title="Clear Selection"
+              >
+                <X className="h-3.5 w-3.5" />
+                <span>Clear</span>
+              </button>
+            </div>
+          </div>
+        )}
       </div>
 
       {/* Grid Display (Mobile Cards / Desktop Table) */}
@@ -903,16 +1019,32 @@ export const MasterDataGrid: React.FC<MasterDataGridProps> = ({
         <>
           {/* Mobile Card View */}
           <div className={`${mobileView === 'cards' ? 'block' : 'hidden'} lg:hidden space-y-3 sm:space-y-4`}>
-            {filteredTransactions.map((tx) => (
+            {filteredTransactions.map((tx) => {
+              const isSelected = selectedTxIds.has(tx.transactionId);
+              return (
               <div 
                 key={tx.transactionId} 
-                className="bg-white p-4 sm:p-5 rounded-2xl shadow-soft border border-slate-100 space-y-3 relative overflow-hidden"
+                className={`bg-white p-4 sm:p-5 rounded-2xl shadow-soft border space-y-3 relative overflow-hidden transition-all ${
+                  isSelected ? 'border-indigo-400 ring-2 ring-indigo-500/20 bg-indigo-50/15' : 'border-slate-100'
+                }`}
               >
                 {/* Visual Accent for Marks */}
-                <div className="absolute top-0 left-0 w-1.5 h-full bg-emerald-500" />
+                <div className={`absolute top-0 left-0 w-1.5 h-full ${isSelected ? 'bg-indigo-600' : 'bg-emerald-500'}`} />
                 
                 <div className="flex justify-between items-start gap-2 pl-1 sm:pl-2">
-                  <div className="min-w-0">
+                  <div className="min-w-0 flex items-start gap-2.5">
+                    <label
+                      className="mt-0.5 flex items-center justify-center cursor-pointer shrink-0"
+                      title={`Select Lot #${tx.lot}`}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={isSelected}
+                        onChange={() => toggleSelectTx(tx.transactionId)}
+                        className="h-4.5 w-4.5 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500 cursor-pointer accent-indigo-600"
+                      />
+                    </label>
+                    <div className="min-w-0">
                     <div className="flex items-center gap-1.5 flex-wrap">
                       <span className="text-[10px] font-mono bg-slate-100 text-slate-700 px-2 py-0.5 rounded-md font-bold">
                         LOT #{tx.lot}
@@ -927,6 +1059,7 @@ export const MasterDataGrid: React.FC<MasterDataGridProps> = ({
                     <h3 className="font-mono text-xs sm:text-sm font-bold text-slate-800 mt-1 select-all break-all">
                       {tx.transactionId}
                     </h3>
+                    </div>
                   </div>
                   <span className="text-xs font-bold uppercase px-2.5 py-1 bg-emerald-50 text-emerald-800 rounded-lg border border-emerald-100 shrink-0">
                     {tx.mark}
@@ -1056,7 +1189,8 @@ export const MasterDataGrid: React.FC<MasterDataGridProps> = ({
                   </div>
                 </div>
               </div>
-            ))}
+              );
+            })}
           </div>
 
           {/* Table View (shown always on desktop, and on mobile when Table mode selected) */}
@@ -1065,6 +1199,17 @@ export const MasterDataGrid: React.FC<MasterDataGridProps> = ({
               <table className="w-full border-collapse text-left">
                 <thead className="bg-slate-50 text-[11px] xl:text-xs font-semibold text-slate-500 uppercase tracking-wider sticky top-0 z-1 whitespace-nowrap">
                   <tr>
+                    <th className="py-3.5 pl-3 pr-1.5 border-b border-slate-100 text-center w-10">
+                      <input
+                        ref={selectAllCheckboxRef}
+                        type="checkbox"
+                        checked={allFilteredSelected}
+                        onChange={toggleSelectAllFiltered}
+                        className="h-4 w-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500 cursor-pointer accent-indigo-600 align-middle"
+                        title={allFilteredSelected ? 'Deselect all visible lots' : 'Select all visible lots'}
+                        aria-label="Select all visible lots"
+                      />
+                    </th>
                     <th className="py-3.5 px-2.5 xl:px-3 border-b border-slate-100">Transaction ID</th>
                     <th className="py-3.5 px-2.5 xl:px-3 border-b border-slate-100">Date</th>
                     <th className="py-3.5 px-2.5 xl:px-3 border-b border-slate-100 text-right">Bags</th>
@@ -1088,8 +1233,25 @@ export const MasterDataGrid: React.FC<MasterDataGridProps> = ({
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 text-xs xl:text-sm font-medium text-slate-700">
-                  {filteredTransactions.map((tx) => (
-                    <tr key={tx.transactionId} className="hover:bg-slate-50/60 transition-colors">
+                  {filteredTransactions.map((tx) => {
+                    const isSelected = selectedTxIds.has(tx.transactionId);
+                    return (
+                    <tr
+                      key={tx.transactionId}
+                      className={`transition-colors ${
+                        isSelected ? 'bg-indigo-50/60 hover:bg-indigo-50/90' : 'hover:bg-slate-50/60'
+                      }`}
+                    >
+                      <td className="py-3.5 pl-3 pr-1.5 text-center whitespace-nowrap">
+                        <input
+                          type="checkbox"
+                          checked={isSelected}
+                          onChange={() => toggleSelectTx(tx.transactionId)}
+                          className="h-4 w-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500 cursor-pointer accent-indigo-600 align-middle"
+                          title={`Select Lot #${tx.lot}`}
+                          aria-label={`Select Lot ${tx.lot}`}
+                        />
+                      </td>
                       <td className="py-3.5 px-2.5 xl:px-3 font-mono text-slate-800 select-all whitespace-nowrap">
                         <div className="flex flex-col gap-0.5">
                           <span>{tx.transactionId}</span>
@@ -1213,7 +1375,8 @@ export const MasterDataGrid: React.FC<MasterDataGridProps> = ({
                         </div>
                       </td>
                     </tr>
-                  ))}
+                    );
+                  })}
                 </tbody>
               </table>
             </div>
@@ -1417,6 +1580,20 @@ export const MasterDataGrid: React.FC<MasterDataGridProps> = ({
           }}
         />
       )}
+
+      {/* Selected Lots Single-Paper Weight Sheet (Print Portal & Preview Modal) */}
+      <SelectedLotsPrintSheet
+        transactions={selectedTransactions}
+        companyName={currentTenant?.companyName}
+        branchName={currentTenant?.subUrl}
+        taram={taram}
+        bagCost={bagCost}
+        printedDateLabel={getTodayISTString()}
+        isPreviewOpen={isSelectedPreviewOpen}
+        isPrinting={isPrintingSelectedWeights}
+        onClosePreview={() => setIsSelectedPreviewOpen(false)}
+        onTriggerPrint={handlePrintSelectedWeights}
+      />
 
     </div>
   );
