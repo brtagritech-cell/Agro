@@ -21,7 +21,9 @@ import {
   type Transaction, 
   getCurrentTenant, 
   isWeightPending,
+  updateWeight as defaultUpdateWeight,
   deleteTransaction as defaultDeleteTx,
+  deleteTransactionWeights as defaultDeleteWeights,
   editTransaction as defaultEditTx,
   addTransaction as defaultAddTx
 } from '../services/sheetService';
@@ -54,6 +56,24 @@ interface MasterDataGridProps {
   transactions: Transaction[];
   onRefresh: () => void;
   isLoading: boolean;
+  onUpdateWeight?: (
+    transactionId: string,
+    weight?: string,
+    rate?: number,
+    rateReason?: string,
+    bags?: number,
+    mark?: string,
+    totalValue?: number,
+    lockedBy?: string,
+    subUserName?: string,
+    subUserTimestamp?: string,
+    grossWeight?: number,
+    bagsWeight?: number,
+    netWeight?: number,
+    calculatedAmount?: number,
+    weightImage?: string
+  ) => Promise<{ success: boolean; message: string; data?: Transaction }>;
+  onDeleteWeights?: (transactionId: string) => Promise<{ success: boolean; message: string; data?: Transaction }>;
   onDeleteTransaction?: (txId: string) => Promise<{ success: boolean; message: string }>;
   onEditTransaction?: (originalTxId: string, updatedData: Partial<Transaction>) => Promise<{ success: boolean; message: string }>;
   onAddTransaction?: (tx: Omit<Transaction, 'totalValue'>) => Promise<{ success: boolean; message: string; data?: Transaction }>;
@@ -63,6 +83,8 @@ export const MasterDataGrid: React.FC<MasterDataGridProps> = ({
   transactions, 
   onRefresh,
   isLoading,
+  onUpdateWeight,
+  onDeleteWeights,
   onDeleteTransaction,
   onEditTransaction,
   onAddTransaction
@@ -93,6 +115,10 @@ export const MasterDataGrid: React.FC<MasterDataGridProps> = ({
   
   // Reusable weight details view state
   const [viewingTx, setViewingTx] = useState<Transaction | null>(null);
+  const activeViewingTx = useMemo(() => {
+    if (!viewingTx) return null;
+    return transactions.find((t) => t.transactionId === viewingTx.transactionId) || viewingTx;
+  }, [viewingTx, transactions]);
   const [autoPrintSlip, setAutoPrintSlip] = useState(false);
   const [isPrintingLedger, setIsPrintingLedger] = useState(false);
   const [editingTx, setEditingTx] = useState<Transaction | null>(null);
@@ -1326,10 +1352,11 @@ export const MasterDataGrid: React.FC<MasterDataGridProps> = ({
         document.body
       )}
 
-      {/* Read-Only weight optimization detailed view modal */}
-      {viewingTx && (
+      {/* Owner weight optimization detailed view modal (supports edit & delete weights) */}
+      {activeViewingTx && (
         <ViewWeightDetailsModal
-          transaction={viewingTx}
+          key={activeViewingTx.transactionId}
+          transaction={activeViewingTx}
           onClose={() => {
             setViewingTx(null);
             setAutoPrintSlip(false);
@@ -1337,6 +1364,9 @@ export const MasterDataGrid: React.FC<MasterDataGridProps> = ({
           onUpdate={onRefresh}
           allowPrint={true}
           autoPrint={autoPrintSlip}
+          allowManageWeights={true}
+          onUpdateWeight={onUpdateWeight || defaultUpdateWeight}
+          onDeleteWeights={onDeleteWeights || defaultDeleteWeights}
           dateRange={
             startDate && endDate
               ? `${startDate} to ${endDate}`

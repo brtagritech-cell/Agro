@@ -1125,6 +1125,107 @@ export async function updateWeight(
 }
 
 /**
+ * Delete all recorded weights for a transaction, returning it to Pending weight status
+ */
+export async function deleteTransactionWeights(
+  transactionId: string
+): Promise<{ success: boolean; message: string; data?: Transaction }> {
+  const clearLocalFields = (tx: Transaction): Transaction => ({
+    ...tx,
+    weight: '',
+    subUserRate: undefined,
+    totalValue: 0,
+    rateReason: '',
+    lockedBy: '',
+    subUserName: '',
+    subUserTimestamp: '',
+    grossWeight: undefined,
+    bagsWeight: undefined,
+    netWeight: undefined,
+    calculatedAmount: undefined,
+    weightImage: undefined
+  });
+
+  if (!isSupabaseEnabled()) {
+    const txs = getMockTransactions();
+    const cleanId = (transactionId || '').trim().toLowerCase();
+    const index = txs.findIndex(t => (t.transactionId || '').trim().toLowerCase() === cleanId);
+    if (index === -1) {
+      return { success: false, message: 'Transaction ID not found in local database' };
+    }
+    const updatedTx = clearLocalFields(txs[index]);
+    txs[index] = updatedTx;
+    saveMockTransactions(txs);
+    return {
+      success: true,
+      message: 'Recorded weights deleted. Transaction returned to Pending status.',
+      data: updatedTx
+    };
+  }
+
+  try {
+    const clearPayload = {
+      weight: '',
+      sub_user_rate: null,
+      total_value: 0,
+      rate_reason: '',
+      locked_by: '',
+      sub_user_name: null,
+      sub_user_timestamp: null,
+      gross_weight: null,
+      bags_weight: null,
+      net_weight: null,
+      calculated_amount: null,
+      weight_image: null
+    };
+
+    const runSupabaseClear = async (payload: Record<string, unknown>) => {
+      const { error } = await supabase
+        .from('transactions')
+        .update(payload)
+        .eq('transaction_id', transactionId);
+      if (error) throw error;
+    };
+
+    try {
+      await runSupabaseClear(clearPayload);
+    } catch (colErr: unknown) {
+      const colErrMsg = colErr instanceof Error ? colErr.message : String((colErr as { message?: unknown })?.message || '');
+      if (colErrMsg.includes('weight_image')) {
+        const fallbackPayload: Record<string, unknown> = { ...clearPayload };
+        delete fallbackPayload.weight_image;
+        await runSupabaseClear(fallbackPayload);
+      } else {
+        throw colErr;
+      }
+    }
+
+    const txs = getMockTransactions();
+    const cleanId = (transactionId || '').trim().toLowerCase();
+    const index = txs.findIndex(t => (t.transactionId || '').trim().toLowerCase() === cleanId);
+    let updatedTx: Transaction | undefined;
+    if (index !== -1) {
+      updatedTx = clearLocalFields(txs[index]);
+      txs[index] = updatedTx;
+      saveMockTransactions(txs);
+    }
+
+    return {
+      success: true,
+      message: 'Recorded weights deleted. Transaction returned to Pending status.',
+      data: updatedTx
+    };
+  } catch (error: unknown) {
+    console.error('Failed to delete recorded weights from Supabase:', error);
+    const errMsg = error instanceof Error ? error.message : String((error as { message?: unknown })?.message || '');
+    return {
+      success: false,
+      message: errMsg || 'Failed to delete recorded weights from database.'
+    };
+  }
+}
+
+/**
  * Check if a transaction has pending weight status
  */
 export function isWeightPending(tx: Transaction | null | undefined): boolean {

@@ -8,6 +8,7 @@ import {
   addTransaction, 
   updateWeight, 
   deleteTransaction, 
+  deleteTransactionWeights,
   editTransaction, 
   setScriptUrl, 
   getCurrentSubUrl, 
@@ -415,6 +416,39 @@ function App() {
     return result;
   };
 
+  const handleDeleteWeights = async (txId: string) => {
+    lastMutationAtRef.current = Date.now();
+    const result = await deleteTransactionWeights(txId);
+    if (result.success) {
+      setTransactions((prev) =>
+        prev.map((item) => {
+          if (item.transactionId !== txId) return item;
+          if (result.data) return result.data;
+          return {
+            ...item,
+            weight: '',
+            subUserRate: undefined,
+            totalValue: 0,
+            rateReason: '',
+            lockedBy: '',
+            subUserName: '',
+            subUserTimestamp: '',
+            grossWeight: undefined,
+            bagsWeight: undefined,
+            netWeight: undefined,
+            calculatedAmount: undefined,
+            weightImage: undefined
+          };
+        })
+      );
+    }
+    setToast({
+      message: result.message,
+      type: result.success ? 'success' : 'error'
+    });
+    return result;
+  };
+
   const handleEditTransaction = async (originalTxId: string, updatedData: Partial<Transaction>) => {
     lastMutationAtRef.current = Date.now();
     const result = await editTransaction(originalTxId, updatedData);
@@ -608,6 +642,7 @@ function App() {
             transactions={transactions}
             onAddTransaction={handleAddTransaction}
             onUpdateWeight={handleUpdateWeight}
+            onDeleteWeights={handleDeleteWeights}
             onDeleteTransaction={handleDeleteTransaction}
             onEditTransaction={handleEditTransaction}
             onTabChange={setActiveTab}
@@ -618,6 +653,8 @@ function App() {
             transactions={transactions}
             onRefresh={loadData}
             isLoading={isLoading}
+            onUpdateWeight={handleUpdateWeight}
+            onDeleteWeights={handleDeleteWeights}
             onDeleteTransaction={handleDeleteTransaction}
             onEditTransaction={handleEditTransaction}
             onAddTransaction={handleAddTransaction}

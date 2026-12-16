@@ -26,6 +26,7 @@ import {
   type TenantConfig,
   isWeightPending,
   deleteTransaction as defaultDeleteTx,
+  deleteTransactionWeights as defaultDeleteWeights,
   editTransaction as defaultEditTx,
   normalizeDateParts
 } from '../services/sheetService';
@@ -66,8 +67,16 @@ interface OwnerDashboardProps {
     bags?: number,
     mark?: string,
     totalValue?: number,
-    lockedBy?: string
-  ) => Promise<{ success: boolean; message: string }>;
+    lockedBy?: string,
+    subUserName?: string,
+    subUserTimestamp?: string,
+    grossWeight?: number,
+    bagsWeight?: number,
+    netWeight?: number,
+    calculatedAmount?: number,
+    weightImage?: string
+  ) => Promise<{ success: boolean; message: string; data?: Transaction }>;
+  onDeleteWeights?: (transactionId: string) => Promise<{ success: boolean; message: string; data?: Transaction }>;
   onTabChange: (tab: 'dashboard' | 'ledger') => void;
   onRefresh?: () => void;
   onDeleteTransaction?: (txId: string) => Promise<{ success: boolean; message: string }>;
@@ -77,7 +86,8 @@ interface OwnerDashboardProps {
 export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({
   transactions,
   onAddTransaction,
-  onUpdateWeight: _onUpdateWeight,
+  onUpdateWeight,
+  onDeleteWeights,
   onTabChange,
   onRefresh,
   onDeleteTransaction,
@@ -412,6 +422,10 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({
   
   // Reusable weight details view state
   const [viewingTx, setViewingTx] = useState<Transaction | null>(null);
+  const activeViewingTx = useMemo(() => {
+    if (!viewingTx) return null;
+    return transactions.find((t) => t.transactionId === viewingTx.transactionId) || viewingTx;
+  }, [viewingTx, transactions]);
   const [editingTx, setEditingTx] = useState<Transaction | null>(null);
   const [deletingTx, setDeletingTx] = useState<Transaction | null>(null);
 
@@ -808,13 +822,17 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({
         }}
       />
 
-      {/* Read-Only weight optimization detailed view modal */}
-      {viewingTx && (
+      {/* Owner weight optimization detailed view modal (supports edit & delete weights) */}
+      {activeViewingTx && (
         <ViewWeightDetailsModal
-          transaction={viewingTx}
+          key={activeViewingTx.transactionId}
+          transaction={activeViewingTx}
           onClose={() => setViewingTx(null)}
           onUpdate={onRefresh}
           allowPrint={true}
+          allowManageWeights={true}
+          onUpdateWeight={onUpdateWeight}
+          onDeleteWeights={onDeleteWeights || defaultDeleteWeights}
         />
       )}
 
