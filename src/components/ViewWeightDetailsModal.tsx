@@ -88,13 +88,13 @@ export const ViewWeightDetailsModal: React.FC<ViewWeightDetailsModalProps> = ({
   const [isImagePreviewOpen, setIsImagePreviewOpen] = useState(false);
   const [lazyWeightImage, setLazyWeightImage] = useState<string | null>(transaction.weightImage || null);
 
-  // Owner edit/delete weights & owner rate states
+  // Owner edit/delete weights & rate states
   const [isEditingWeights, setIsEditingWeights] = useState(false);
   const [editableWeights, setEditableWeights] = useState<string[]>([]);
   const [isSavingWeights, setIsSavingWeights] = useState(false);
-  const [isEditingOwnerRate, setIsEditingOwnerRate] = useState(false);
-  const [ownerRateInput, setOwnerRateInput] = useState('');
-  const [isSavingOwnerRate, setIsSavingOwnerRate] = useState(false);
+  const [editingRateTarget, setEditingRateTarget] = useState<'owner' | 'subUser' | null>(null);
+  const [rateInput, setRateInput] = useState('');
+  const [isSavingRate, setIsSavingRate] = useState(false);
   const [isDeleteConfirmOpen, setIsDeleteConfirmOpen] = useState(false);
   const [isDeletingWeights, setIsDeletingWeights] = useState(false);
   const [actionFeedback, setActionFeedback] = useState<{ success: boolean; message: string } | null>(null);
@@ -181,16 +181,16 @@ export const ViewWeightDetailsModal: React.FC<ViewWeightDetailsModalProps> = ({
   const displayedNetWeight = isEditingWeights
     ? Math.max(0, displayedGrossWeight - displayedTareWeight)
     : netWeight;
-  const parsedOwnerRateInput = parseFloat(ownerRateInput);
-  const isOwnerRateInputValid = !isNaN(parsedOwnerRateInput) && parsedOwnerRateInput > 0;
-  const previewAmountForOwnerRate =
-    isOwnerRateInputValid && !isWeightPending(transaction)
-      ? (netWeight * getFirstThreeDigits(parsedOwnerRateInput)) + (bagCost * totalBags)
+  const parsedRateInput = parseFloat(rateInput);
+  const isRateInputValid = !isNaN(parsedRateInput) && parsedRateInput > 0;
+  const previewAmountForEditedRate =
+    isRateInputValid && !isWeightPending(transaction)
+      ? (netWeight * getFirstThreeDigits(parsedRateInput)) + (bagCost * totalBags)
       : grossAmount;
   const displayedGrossAmount = isEditingWeights
     ? (displayedNetWeight * getFirstThreeDigits(rate)) + (bagCost * displayedTotalBags)
-    : isEditingOwnerRate && isOwnerRateInputValid && !isWeightPending(transaction)
-      ? previewAmountForOwnerRate
+    : editingRateTarget !== null && isRateInputValid && !isWeightPending(transaction)
+      ? previewAmountForEditedRate
       : grossAmount;
 
   const isBagWeightInvalid = (w: string): boolean => {
@@ -214,56 +214,84 @@ export const ViewWeightDetailsModal: React.FC<ViewWeightDetailsModalProps> = ({
   };
 
   const handleStartEditWeights = () => {
-    setIsEditingOwnerRate(false);
+    setEditingRateTarget(null);
     setEditableWeights(bagWeights.length > 0 ? [...bagWeights] : ['']);
     setActionFeedback(null);
     setIsEditingWeights(true);
   };
 
-  const handleStartEditOwnerRate = () => {
+  const handleStartEditRate = (target: 'owner' | 'subUser') => {
     setIsEditingWeights(false);
     setActionFeedback(null);
-    setOwnerRateInput(transaction.rate ? String(transaction.rate) : '');
-    setIsEditingOwnerRate(true);
+    const initialRate =
+      target === 'owner'
+        ? transaction.rate
+        : transaction.subUserRate && transaction.subUserRate > 0
+          ? transaction.subUserRate
+          : transaction.rate;
+    setRateInput(initialRate ? String(initialRate) : '');
+    setEditingRateTarget(target);
   };
 
-  const handleCancelEditOwnerRate = () => {
-    setIsEditingOwnerRate(false);
-    setOwnerRateInput('');
+  const handleCancelEditRate = () => {
+    setEditingRateTarget(null);
+    setRateInput('');
     setActionFeedback(null);
   };
 
-  const handleSaveOwnerRate = async () => {
+  const handleSaveEditedRate = async () => {
+    if (!editingRateTarget) return;
     setActionFeedback(null);
-    const parsed = parseFloat(ownerRateInput);
+    const parsed = parseFloat(rateInput);
+    const targetLabel = editingRateTarget === 'owner' ? 'Owner Rate' : 'Sub-User Rate';
     if (isNaN(parsed) || parsed <= 0) {
       setActionFeedback({
         success: false,
-        message: 'Please enter a valid positive Owner Rate.'
+        message: `Please enter a valid positive ${targetLabel}.`
       });
       return;
     }
 
-    setIsSavingOwnerRate(true);
+    setIsSavingRate(true);
     try {
       const newTotalValue = !isWeightPending(transaction)
         ? (netWeight * getFirstThreeDigits(parsed)) + (bagCost * totalBags)
         : undefined;
-      const updater = onUpdateOwnerRate || defaultUpdateOwnerRate;
-      const res = await updater(transaction.transactionId, parsed, newTotalValue);
+
+      const res =
+        editingRateTarget === 'owner'
+          ? await (onUpdateOwnerRate || defaultUpdateOwnerRate)(transaction.transactionId, parsed, newTotalValue)
+          : await (onUpdateWeight || defaultUpdateWeight)(
+              transaction.transactionId,
+              undefined,
+              parsed,
+              transaction.rateReason || '',
+              undefined,
+              undefined,
+              newTotalValue,
+              undefined,
+              undefined,
+              undefined,
+              undefined,
+              undefined,
+              undefined,
+              newTotalValue,
+              undefined
+            );
+
       if (res.success) {
-        setIsEditingOwnerRate(false);
-        setOwnerRateInput('');
-        setActionFeedback({ success: true, message: 'Owner rate updated successfully.' });
+        setEditingRateTarget(null);
+        setRateInput('');
+        setActionFeedback({ success: true, message: `${targetLabel} updated successfully.` });
         if (onUpdate) onUpdate();
       } else {
-        setActionFeedback({ success: false, message: res.message || 'Failed to update owner rate.' });
+        setActionFeedback({ success: false, message: res.message || `Failed to update ${targetLabel.toLowerCase()}.` });
       }
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : 'Failed to update owner rate.';
+      const msg = err instanceof Error ? err.message : `Failed to update ${targetLabel.toLowerCase()}.`;
       setActionFeedback({ success: false, message: msg });
     } finally {
-      setIsSavingOwnerRate(false);
+      setIsSavingRate(false);
     }
   };
 
@@ -606,14 +634,14 @@ export const ViewWeightDetailsModal: React.FC<ViewWeightDetailsModalProps> = ({
                 <div className="flex items-center gap-1 flex-wrap">
                   <span>Owner Rate:</span>
                   <span className="text-slate-900 font-bold font-mono">
-                    {isEditingOwnerRate && isOwnerRateInputValid
-                      ? formatINR(parsedOwnerRateInput)
+                    {editingRateTarget === 'owner' && isRateInputValid
+                      ? formatINR(parsedRateInput)
                       : formatINR(transaction.rate)}
                   </span>
-                  {allowManageWeights && !isEditingWeights && !isEditingOwnerRate && (
+                  {allowManageWeights && !isEditingWeights && editingRateTarget === null && (
                     <button
                       type="button"
-                      onClick={handleStartEditOwnerRate}
+                      onClick={() => handleStartEditRate('owner')}
                       className="p-0.5 text-indigo-600 hover:text-indigo-800 hover:bg-indigo-50 rounded transition-all cursor-pointer"
                       title="Change Owner Rate for this Lot"
                       aria-label="Change Owner Rate"
@@ -622,7 +650,27 @@ export const ViewWeightDetailsModal: React.FC<ViewWeightDetailsModalProps> = ({
                     </button>
                   )}
                 </div>
-                <div>Sub-User Rate: <span className="text-slate-900 font-bold font-mono">{transaction.subUserRate !== undefined && transaction.subUserRate !== null && transaction.subUserRate > 0 ? formatINR(transaction.subUserRate) : <span className="text-slate-400 font-sans italic font-normal">Pending</span>}</span></div>
+                <div className="flex items-center gap-1 flex-wrap">
+                  <span>Sub-User Rate:</span>
+                  <span className="text-slate-900 font-bold font-mono">
+                    {editingRateTarget === 'subUser' && isRateInputValid
+                      ? formatINR(parsedRateInput)
+                      : transaction.subUserRate !== undefined && transaction.subUserRate !== null && transaction.subUserRate > 0
+                        ? formatINR(transaction.subUserRate)
+                        : <span className="text-slate-400 font-sans italic font-normal">Pending</span>}
+                  </span>
+                  {allowManageWeights && !isEditingWeights && editingRateTarget === null && (
+                    <button
+                      type="button"
+                      onClick={() => handleStartEditRate('subUser')}
+                      className="p-0.5 text-sky-600 hover:text-sky-800 hover:bg-sky-50 rounded transition-all cursor-pointer"
+                      title="Change Sub-User Rate for this Lot"
+                      aria-label="Change Sub-User Rate"
+                    >
+                      <Pencil className="h-3 w-3" />
+                    </button>
+                  )}
+                </div>
                 <div>
                   Net Weight:{' '}
                   {bagWeights.length > 0 || isEditingWeights || (transaction.netWeight !== undefined && transaction.netWeight !== null && transaction.netWeight > 0) ? (
@@ -702,7 +750,7 @@ export const ViewWeightDetailsModal: React.FC<ViewWeightDetailsModalProps> = ({
             {/* Owner Weight & Rate Management Controls */}
             {(canManageWeights || allowManageWeights) && (
               <div className="bg-slate-50/90 border border-slate-200/80 px-3 py-2 rounded-2xl shrink-0 space-y-2.5">
-                {!isEditingWeights && !isEditingOwnerRate ? (
+                {!isEditingWeights && editingRateTarget === null ? (
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <span className="text-[11px] font-semibold text-slate-500">
                       Owner Controls
@@ -710,11 +758,19 @@ export const ViewWeightDetailsModal: React.FC<ViewWeightDetailsModalProps> = ({
                     <div className="flex flex-wrap items-center gap-2">
                       <button
                         type="button"
-                        onClick={handleStartEditOwnerRate}
+                        onClick={() => handleStartEditRate('owner')}
                         className="px-3 py-1.5 bg-indigo-50 hover:bg-indigo-100 text-indigo-800 border border-indigo-200/90 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer shadow-2xs active:scale-95"
                       >
                         <IndianRupee className="h-3.5 w-3.5 text-indigo-700" />
                         <span>Edit Owner Rate</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleStartEditRate('subUser')}
+                        className="px-3 py-1.5 bg-sky-50 hover:bg-sky-100 text-sky-800 border border-sky-200/90 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer shadow-2xs active:scale-95"
+                      >
+                        <IndianRupee className="h-3.5 w-3.5 text-sky-700" />
+                        <span>Edit Sub-User Rate</span>
                       </button>
                       {canManageWeights && (
                         <>
@@ -738,15 +794,32 @@ export const ViewWeightDetailsModal: React.FC<ViewWeightDetailsModalProps> = ({
                       )}
                     </div>
                   </div>
-                ) : isEditingOwnerRate ? (
+                ) : editingRateTarget !== null ? (
                   <div className="space-y-2.5">
                     <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span className="text-[11px] font-bold text-indigo-900 flex items-center gap-1.5">
-                        <IndianRupee className="h-3.5 w-3.5 text-indigo-600 shrink-0" />
-                        <span>Change Owner Rate for LOT #{transaction.lot}</span>
+                      <span
+                        className={`text-[11px] font-bold flex items-center gap-1.5 ${
+                          editingRateTarget === 'owner' ? 'text-indigo-900' : 'text-sky-900'
+                        }`}
+                      >
+                        <IndianRupee
+                          className={`h-3.5 w-3.5 shrink-0 ${
+                            editingRateTarget === 'owner' ? 'text-indigo-600' : 'text-sky-600'
+                          }`}
+                        />
+                        <span>
+                          Change {editingRateTarget === 'owner' ? 'Owner Rate' : 'Sub-User Rate'} for LOT #{transaction.lot}
+                        </span>
                       </span>
                       <span className="text-[11px] font-mono text-slate-500">
-                        Current: <strong className="text-slate-800">{formatINR(transaction.rate)}</strong>
+                        Current:{' '}
+                        <strong className="text-slate-800">
+                          {editingRateTarget === 'owner'
+                            ? formatINR(transaction.rate)
+                            : transaction.subUserRate && transaction.subUserRate > 0
+                              ? formatINR(transaction.subUserRate)
+                              : 'Pending'}
+                        </strong>
                       </span>
                     </div>
                     <div className="flex flex-col sm:flex-row sm:items-center gap-2">
@@ -757,21 +830,25 @@ export const ViewWeightDetailsModal: React.FC<ViewWeightDetailsModalProps> = ({
                           step="0.01"
                           min="0.01"
                           autoFocus
-                          value={ownerRateInput}
-                          onChange={(e) => setOwnerRateInput(e.target.value)}
+                          value={rateInput}
+                          onChange={(e) => setRateInput(e.target.value)}
                           onKeyDown={(e) => {
                             if (e.key === 'Enter') {
                               e.preventDefault();
-                              void handleSaveOwnerRate();
+                              void handleSaveEditedRate();
                             }
                           }}
-                          placeholder="Enter new owner rate"
-                          className="w-full pl-8 pr-3 py-2 bg-white border border-indigo-200 focus:border-indigo-500 rounded-xl text-sm font-bold font-mono text-slate-900"
+                          placeholder={`Enter new ${editingRateTarget === 'owner' ? 'owner' : 'sub-user'} rate`}
+                          className={`w-full pl-8 pr-3 py-2 bg-white border rounded-xl text-sm font-bold font-mono text-slate-900 ${
+                            editingRateTarget === 'owner'
+                              ? 'border-indigo-200 focus:border-indigo-500'
+                              : 'border-sky-200 focus:border-sky-500'
+                          }`}
                         />
                       </div>
-                      {!isWeightPending(transaction) && isOwnerRateInputValid && (
+                      {!isWeightPending(transaction) && isRateInputValid && (
                         <div className="text-[11px] bg-emerald-50 border border-emerald-200 text-emerald-800 px-3 py-2 rounded-xl font-mono shrink-0">
-                          New Net Amount: <strong>{formatINR(previewAmountForOwnerRate)}</strong>
+                          New Net Amount: <strong>{formatINR(previewAmountForEditedRate)}</strong>
                         </div>
                       )}
                     </div>
@@ -983,23 +1060,27 @@ export const ViewWeightDetailsModal: React.FC<ViewWeightDetailsModalProps> = ({
                   )}
                 </button>
               </>
-            ) : isEditingOwnerRate ? (
+            ) : editingRateTarget !== null ? (
               <>
                 <button
                   type="button"
-                  onClick={handleCancelEditOwnerRate}
-                  disabled={isSavingOwnerRate}
+                  onClick={handleCancelEditRate}
+                  disabled={isSavingRate}
                   className="flex-1 py-2.5 sm:py-3 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs sm:text-sm rounded-xl transition-all cursor-pointer disabled:opacity-50"
                 >
                   Cancel
                 </button>
                 <button
                   type="button"
-                  onClick={handleSaveOwnerRate}
-                  disabled={isSavingOwnerRate || !isOwnerRateInputValid}
-                  className="flex-1 py-2.5 sm:py-3 bg-indigo-600 hover:bg-indigo-700 active:bg-indigo-800 text-white font-bold text-xs sm:text-sm rounded-xl transition-all shadow-md active:scale-95 cursor-pointer flex items-center justify-center gap-2 disabled:opacity-50"
+                  onClick={handleSaveEditedRate}
+                  disabled={isSavingRate || !isRateInputValid}
+                  className={`flex-1 py-2.5 sm:py-3 text-white font-bold text-xs sm:text-sm rounded-xl transition-all shadow-md active:scale-95 cursor-pointer flex items-center justify-center gap-2 disabled:opacity-50 ${
+                    editingRateTarget === 'owner'
+                      ? 'bg-indigo-600 hover:bg-indigo-700 active:bg-indigo-800'
+                      : 'bg-sky-600 hover:bg-sky-700 active:bg-sky-800'
+                  }`}
                 >
-                  {isSavingOwnerRate ? (
+                  {isSavingRate ? (
                     <>
                       <Loader2 className="h-4 w-4 animate-spin" />
                       <span>Saving...</span>
@@ -1007,7 +1088,7 @@ export const ViewWeightDetailsModal: React.FC<ViewWeightDetailsModalProps> = ({
                   ) : (
                     <>
                       <Save className="h-4 w-4" />
-                      <span>Save Owner Rate</span>
+                      <span>Save {editingRateTarget === 'owner' ? 'Owner Rate' : 'Sub-User Rate'}</span>
                     </>
                   )}
                 </button>
