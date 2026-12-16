@@ -1125,6 +1125,73 @@ export async function updateWeight(
 }
 
 /**
+ * Update the owner rate (and recalculated totalValue / calculatedAmount) for an individual lot
+ */
+export async function updateOwnerRate(
+  transactionId: string,
+  newRate: number,
+  newTotalValue?: number
+): Promise<{ success: boolean; message: string; data?: Transaction }> {
+  if (!Number.isFinite(newRate) || newRate <= 0) {
+    return { success: false, message: 'Please enter a valid positive owner rate.' };
+  }
+
+  const applyLocalPatch = (txs: Transaction[], idx: number): Transaction => {
+    txs[idx].rate = newRate;
+    if (newTotalValue !== undefined && Number.isFinite(newTotalValue)) {
+      txs[idx].totalValue = newTotalValue;
+      txs[idx].calculatedAmount = newTotalValue;
+    }
+    return txs[idx];
+  };
+
+  if (!isSupabaseEnabled()) {
+    const txs = getMockTransactions();
+    const index = txs.findIndex(t => t.transactionId === transactionId);
+    if (index !== -1) {
+      const updatedTx = applyLocalPatch(txs, index);
+      saveMockTransactions(txs);
+      return { success: true, message: 'Owner rate updated successfully.', data: updatedTx };
+    }
+    return { success: false, message: 'Transaction ID not found in local database.' };
+  }
+
+  try {
+    const updates: Record<string, number> = { rate: newRate };
+    if (newTotalValue !== undefined && Number.isFinite(newTotalValue)) {
+      updates.total_value = newTotalValue;
+      updates.calculated_amount = newTotalValue;
+    }
+
+    const { error } = await supabase
+      .from('transactions')
+      .update(updates)
+      .eq('transaction_id', transactionId);
+    if (error) throw error;
+
+    const txs = getMockTransactions();
+    const index = txs.findIndex(t => t.transactionId === transactionId);
+    let updatedTx: Transaction | undefined;
+    if (index !== -1) {
+      updatedTx = applyLocalPatch(txs, index);
+      saveMockTransactions(txs);
+    }
+
+    return { success: true, message: 'Owner rate updated successfully.', data: updatedTx };
+  } catch (error) {
+    console.error('Failed to update owner rate in Supabase. Saving locally:', error);
+    const txs = getMockTransactions();
+    const index = txs.findIndex(t => t.transactionId === transactionId);
+    if (index !== -1) {
+      const updatedTx = applyLocalPatch(txs, index);
+      saveMockTransactions(txs);
+      return { success: true, message: 'Offline update: owner rate saved to local database.', data: updatedTx };
+    }
+    return { success: false, message: 'Failed to update owner rate.' };
+  }
+}
+
+/**
  * Delete all recorded weights for a transaction, returning it to Pending weight status
  */
 export async function deleteTransactionWeights(

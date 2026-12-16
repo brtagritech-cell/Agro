@@ -78,6 +78,7 @@ interface MasterDataGridProps {
     weightImage?: string
   ) => Promise<{ success: boolean; message: string; data?: Transaction }>;
   onDeleteWeights?: (transactionId: string) => Promise<{ success: boolean; message: string; data?: Transaction }>;
+  onUpdateOwnerRate?: (transactionId: string, newRate: number, newTotalValue?: number) => Promise<{ success: boolean; message: string; data?: Transaction }>;
   onDeleteTransaction?: (txId: string) => Promise<{ success: boolean; message: string }>;
   onEditTransaction?: (originalTxId: string, updatedData: Partial<Transaction>) => Promise<{ success: boolean; message: string }>;
   onAddTransaction?: (tx: Omit<Transaction, 'totalValue'>) => Promise<{ success: boolean; message: string; data?: Transaction }>;
@@ -89,6 +90,7 @@ export const MasterDataGrid: React.FC<MasterDataGridProps> = ({
   isLoading,
   onUpdateWeight,
   onDeleteWeights,
+  onUpdateOwnerRate,
   onDeleteTransaction,
   onEditTransaction,
   onAddTransaction
@@ -1529,6 +1531,7 @@ export const MasterDataGrid: React.FC<MasterDataGridProps> = ({
           autoPrint={autoPrintSlip}
           allowManageWeights={true}
           onUpdateWeight={onUpdateWeight || defaultUpdateWeight}
+          onUpdateOwnerRate={onUpdateOwnerRate}
           onDeleteWeights={onDeleteWeights || defaultDeleteWeights}
           dateRange={
             startDate && endDate

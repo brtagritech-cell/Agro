@@ -7,6 +7,7 @@ import {
   fetchTransactions, 
   addTransaction, 
   updateWeight, 
+  updateOwnerRate,
   deleteTransaction, 
   deleteTransactionWeights,
   editTransaction, 
@@ -468,6 +469,31 @@ function App() {
     return result;
   };
 
+  const handleUpdateOwnerRate = async (txId: string, newRate: number, newTotalValue?: number) => {
+    lastMutationAtRef.current = Date.now();
+    const result = await updateOwnerRate(txId, newRate, newTotalValue);
+    if (result.success) {
+      setTransactions((prev) =>
+        prev.map((item) => {
+          if (item.transactionId !== txId) return item;
+          if (result.data) return result.data;
+          return {
+            ...item,
+            rate: newRate,
+            ...(newTotalValue !== undefined
+              ? { totalValue: newTotalValue, calculatedAmount: newTotalValue }
+              : {})
+          };
+        })
+      );
+    }
+    setToast({
+      message: result.message,
+      type: result.success ? 'success' : 'error'
+    });
+    return result;
+  };
+
   const renderToast = () => {
     if (!toast) return null;
     return (
@@ -642,6 +668,7 @@ function App() {
             transactions={transactions}
             onAddTransaction={handleAddTransaction}
             onUpdateWeight={handleUpdateWeight}
+            onUpdateOwnerRate={handleUpdateOwnerRate}
             onDeleteWeights={handleDeleteWeights}
             onDeleteTransaction={handleDeleteTransaction}
             onEditTransaction={handleEditTransaction}
@@ -654,6 +681,7 @@ function App() {
             onRefresh={loadData}
             isLoading={isLoading}
             onUpdateWeight={handleUpdateWeight}
+            onUpdateOwnerRate={handleUpdateOwnerRate}
             onDeleteWeights={handleDeleteWeights}
             onDeleteTransaction={handleDeleteTransaction}
             onEditTransaction={handleEditTransaction}

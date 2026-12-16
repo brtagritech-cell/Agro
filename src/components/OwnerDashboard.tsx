@@ -77,6 +77,7 @@ interface OwnerDashboardProps {
     weightImage?: string
   ) => Promise<{ success: boolean; message: string; data?: Transaction }>;
   onDeleteWeights?: (transactionId: string) => Promise<{ success: boolean; message: string; data?: Transaction }>;
+  onUpdateOwnerRate?: (transactionId: string, newRate: number, newTotalValue?: number) => Promise<{ success: boolean; message: string; data?: Transaction }>;
   onTabChange: (tab: 'dashboard' | 'ledger') => void;
   onRefresh?: () => void;
   onDeleteTransaction?: (txId: string) => Promise<{ success: boolean; message: string }>;
@@ -88,6 +89,7 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({
   onAddTransaction,
   onUpdateWeight,
   onDeleteWeights,
+  onUpdateOwnerRate,
   onTabChange,
   onRefresh,
   onDeleteTransaction,
@@ -832,6 +834,7 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({
           allowPrint={true}
           allowManageWeights={true}
           onUpdateWeight={onUpdateWeight}
+          onUpdateOwnerRate={onUpdateOwnerRate}
           onDeleteWeights={onDeleteWeights || defaultDeleteWeights}
         />
       )}
