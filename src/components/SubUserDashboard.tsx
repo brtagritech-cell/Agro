@@ -1271,15 +1271,15 @@ export const SubUserDashboard: React.FC<SubUserDashboardProps> = ({
                   {/* Weights input rows - Guaranteed visible & comfortably scrollable */}
                   <div 
                     ref={listRef} 
-                    className="overflow-y-auto overscroll-contain touch-pan-y min-h-[190px] sm:min-h-[230px] max-h-[300px] sm:max-h-[380px] space-y-2 pr-1.5 border border-slate-200 rounded-2xl p-2.5 bg-slate-50/40 shadow-inner"
+                    className="overflow-y-auto overflow-x-hidden overscroll-contain touch-pan-y min-h-[190px] sm:min-h-[230px] max-h-[300px] sm:max-h-[380px] space-y-2 border border-slate-200 rounded-2xl p-2 sm:p-2.5 bg-slate-50/40 shadow-inner"
                     style={{ WebkitOverflowScrolling: 'touch' }}
                   >
                     {bagWeights.map((weight, idx) => (
                       <div 
                         key={`bag-${idx}`} 
-                        className="flex items-center gap-2 animate-fade-in bg-white p-1 sm:p-1.5 rounded-xl border border-slate-200/80 shadow-2xs hover:border-emerald-300 transition-all"
+                        className="flex items-center gap-1.5 sm:gap-2 animate-fade-in bg-white p-1.5 rounded-xl border border-slate-200/80 shadow-2xs hover:border-emerald-300 transition-all w-full min-w-0"
                       >
-                        <span className="w-14 sm:w-16 text-[11px] sm:text-xs text-slate-500 font-mono font-bold shrink-0 pl-1.5">
+                        <span className="w-12 sm:w-16 text-[11px] sm:text-xs text-slate-500 font-mono font-bold shrink-0 pl-1">
                           Bag #{idx + 1}
                         </span>
                         <input
@@ -1292,7 +1292,7 @@ export const SubUserDashboard: React.FC<SubUserDashboardProps> = ({
                           onBlur={() => handleWeightBlur(idx)}
                           onKeyDown={handleKeyDown}
                           autoFocus={idx === bagWeights.length - 1 && idx > 0}
-                          className={`flex-grow px-3 py-2 bg-slate-50/60 focus:bg-white border rounded-xl text-xs sm:text-sm font-bold font-mono focus:ring-1 transition-all ${
+                          className={`flex-1 min-w-0 w-full px-2.5 sm:px-3 py-1.5 sm:py-2 bg-slate-50/60 focus:bg-white border rounded-xl text-xs sm:text-sm font-bold font-mono focus:ring-1 transition-all ${
                             isWeightInvalid(weight)
                               ? 'border-rose-500 focus:border-rose-500 focus:ring-rose-500 text-rose-900 bg-rose-50/30'
                               : 'border-slate-200 focus:border-emerald-500 focus:ring-emerald-500 text-slate-800'
@@ -1305,6 +1305,7 @@ export const SubUserDashboard: React.FC<SubUserDashboardProps> = ({
                           onClick={() => openScanner('camera', idx)}
                           className="p-2 text-emerald-600 hover:text-emerald-700 bg-emerald-50 hover:bg-emerald-100 active:bg-emerald-200 border border-emerald-200/80 rounded-xl transition-all shrink-0 cursor-pointer shadow-2xs active:scale-95"
                           title={`Open camera to snap scale for Bag #${idx + 1}`}
+                          aria-label={`Open camera for Bag ${idx + 1}`}
                         >
                           <Camera className="h-4 w-4" />
                         </button>
@@ -1313,8 +1314,9 @@ export const SubUserDashboard: React.FC<SubUserDashboardProps> = ({
                           type="button"
                           onClick={() => handleRemoveBagRow(idx)}
                           disabled={bagWeights.length <= 1}
-                          className="p-2 text-slate-400 hover:text-rose-600 disabled:text-slate-200 hover:bg-rose-50 disabled:bg-transparent rounded-xl transition-all shrink-0 cursor-pointer"
+                          className="p-2 text-rose-600 hover:text-rose-700 bg-rose-50/80 hover:bg-rose-100 border border-rose-200/80 disabled:text-slate-300 disabled:bg-slate-50 disabled:border-slate-200/70 disabled:cursor-not-allowed rounded-xl transition-all shrink-0 cursor-pointer shadow-2xs active:scale-95"
                           title="Remove Bag"
+                          aria-label={`Remove Bag ${idx + 1}`}
                         >
                           <Trash2 className="h-4 w-4" />
                         </button>
