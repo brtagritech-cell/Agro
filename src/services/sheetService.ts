@@ -61,6 +61,7 @@ export interface PattiRecord {
   rdPerBag?: number;
   hamaliPerBag?: number;
   localTransportPerBag?: number;
+  showColdColumn?: boolean;
   items: PattiLotItem[];
   createdAt: string;
   updatedAt: string;

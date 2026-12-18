@@ -14,6 +14,7 @@ export interface PattiPrintSheetProps {
   expenses?: PattiExpenseItem[];
   lorryFreightKmm?: number;
   lorryFreightCl?: number;
+  showColdColumn?: boolean;
   items: PattiLotItem[];
   isPreviewOpen: boolean;
   isPrinting: boolean;
@@ -40,6 +41,7 @@ export const PattiPrintSheet: React.FC<PattiPrintSheetProps> = ({
   expenses = [],
   lorryFreightKmm = 0,
   lorryFreightCl = 0,
+  showColdColumn = true,
   items,
   isPreviewOpen,
   isPrinting,
@@ -76,22 +78,34 @@ export const PattiPrintSheet: React.FC<PattiPrintSheetProps> = ({
           fontSize: '12.5px'
         }}
       >
-        <colgroup>
-          <col style={{ width: '14%' }} />
-          <col style={{ width: '8%' }} />
-          <col style={{ width: '11%' }} />
-          <col style={{ width: '10%' }} />
-          <col style={{ width: '20%' }} />
-          <col style={{ width: '16%' }} />
-          <col style={{ width: '11%' }} />
-          <col style={{ width: '10%' }} />
-        </colgroup>
+        {showColdColumn ? (
+          <colgroup>
+            <col style={{ width: '14%' }} />
+            <col style={{ width: '8%' }} />
+            <col style={{ width: '11%' }} />
+            <col style={{ width: '10%' }} />
+            <col style={{ width: '20%' }} />
+            <col style={{ width: '16%' }} />
+            <col style={{ width: '11%' }} />
+            <col style={{ width: '10%' }} />
+          </colgroup>
+        ) : (
+          <colgroup>
+            <col style={{ width: '16%' }} />
+            <col style={{ width: '9%' }} />
+            <col style={{ width: '12%' }} />
+            <col style={{ width: '11%' }} />
+            <col style={{ width: '28%' }} />
+            <col style={{ width: '12%' }} />
+            <col style={{ width: '12%' }} />
+          </colgroup>
+        )}
         <thead>
           {/* Top Permit & Date Row */}
           <tr>
             <td style={{ border: cellBorder, padding: '4px 6px' }} />
             <td
-              colSpan={5}
+              colSpan={showColdColumn ? 5 : 4}
               style={{
                 border: cellBorder,
                 padding: '5px 8px',
@@ -140,7 +154,7 @@ export const PattiPrintSheet: React.FC<PattiPrintSheetProps> = ({
               {bondNumber || '-'}
             </td>
             <td
-              colSpan={5}
+              colSpan={showColdColumn ? 5 : 4}
               style={{
                 border: cellBorder,
                 borderBottom: '2px solid #000000',
@@ -173,7 +187,10 @@ export const PattiPrintSheet: React.FC<PattiPrintSheetProps> = ({
 
           {/* Column Headers */}
           <tr>
-            {['Amount', 'Bags', 'Quintals', 'Rate', 'Name', 'Cold', 'Mark', 'Lot'].map((col) => (
+            {(showColdColumn
+              ? ['Amount', 'Bags', 'Quintals', 'Rate', 'Name', 'Cold', 'Mark', 'Lot']
+              : ['Amount', 'Bags', 'Quintals', 'Rate', 'Name', 'Mark', 'Lot']
+            ).map((col) => (
               <th
                 key={col}
                 style={{
@@ -210,9 +227,11 @@ export const PattiPrintSheet: React.FC<PattiPrintSheetProps> = ({
               <td style={{ border: cellBorder, padding: '4px 6px', textAlign: 'center' }}>
                 {item.name || '-'}
               </td>
-              <td style={{ border: cellBorder, padding: '4px 6px', textAlign: 'center' }}>
-                {item.coldStorage || '-'}
-              </td>
+              {showColdColumn && (
+                <td style={{ border: cellBorder, padding: '4px 6px', textAlign: 'center' }}>
+                  {item.coldStorage || '-'}
+                </td>
+              )}
               <td style={{ border: cellBorder, padding: '4px 6px', textAlign: 'center' }}>
                 {item.mark}
               </td>
@@ -265,7 +284,7 @@ export const PattiPrintSheet: React.FC<PattiPrintSheetProps> = ({
               {totals.avgQuintalsPerBag.toFixed(2)}
             </td>
             <td style={{ border: cellBorder, padding: '4px 6px' }} />
-            <td style={{ border: cellBorder, padding: '4px 6px' }} />
+            {showColdColumn && <td style={{ border: cellBorder, padding: '4px 6px' }} />}
             <td style={{ border: cellBorder, padding: '4px 6px' }} />
             <td style={{ border: cellBorder, padding: '4px 6px' }} />
           </tr>
@@ -281,7 +300,7 @@ export const PattiPrintSheet: React.FC<PattiPrintSheetProps> = ({
             <td style={{ border: cellBorder, padding: '4px 6px' }} />
             <td style={{ border: cellBorder, padding: '4px 6px' }} />
             <td style={{ border: cellBorder, padding: '4px 6px' }} />
-            <td style={{ border: cellBorder, padding: '4px 6px' }} />
+            {showColdColumn && <td style={{ border: cellBorder, padding: '4px 6px' }} />}
             <td style={{ border: cellBorder, padding: '4px 6px' }} />
             <td style={{ border: cellBorder, padding: '4px 6px' }} />
           </tr>
@@ -332,7 +351,7 @@ export const PattiPrintSheet: React.FC<PattiPrintSheetProps> = ({
             <td style={{ border: cellBorder, padding: '4px 6px', textAlign: 'center' }}>
               {totals.avgQuintalsPerBag.toFixed(2)}
             </td>
-            <td style={{ border: cellBorder, padding: '4px 6px' }} />
+            {showColdColumn && <td style={{ border: cellBorder, padding: '4px 6px' }} />}
             <td style={{ border: cellBorder, padding: '4px 6px' }} />
             <td style={{ border: cellBorder, padding: '4px 6px' }} />
           </tr>
@@ -366,7 +385,7 @@ export const PattiPrintSheet: React.FC<PattiPrintSheetProps> = ({
               {totals.expensesPerQuintal}
             </td>
             <td style={{ border: cellBorder, padding: '4px 6px' }} />
-            <td style={{ border: cellBorder, padding: '4px 6px' }} />
+            {showColdColumn && <td style={{ border: cellBorder, padding: '4px 6px' }} />}
             <td style={{ border: cellBorder, padding: '4px 6px' }} />
             <td style={{ border: cellBorder, padding: '4px 6px' }} />
           </tr>
@@ -382,14 +401,14 @@ export const PattiPrintSheet: React.FC<PattiPrintSheetProps> = ({
               {totals.finalLandedRate}
             </td>
             <td style={{ border: cellBorder, padding: '4px 6px' }} />
-            <td style={{ border: cellBorder, padding: '4px 6px' }} />
+            {showColdColumn && <td style={{ border: cellBorder, padding: '4px 6px' }} />}
             <td style={{ border: cellBorder, padding: '4px 6px' }} />
             <td style={{ border: cellBorder, padding: '4px 6px' }} />
           </tr>
 
           {/* Spacer Row */}
           <tr>
-            {Array.from({ length: 8 }).map((_, i) => (
+            {Array.from({ length: showColdColumn ? 8 : 7 }).map((_, i) => (
               <td key={`sp-${i}`} style={{ border: cellBorder, height: '16px', padding: 0 }} />
             ))}
           </tr>
@@ -451,9 +470,9 @@ export const PattiPrintSheet: React.FC<PattiPrintSheetProps> = ({
                       : ''}
                 </td>
 
-                {/* Expense Label (cols 6-7) + col 8 inside box */}
+                {/* Expense Label (cols 6-7 or col 6) + last col inside box */}
                 <td
-                  colSpan={2}
+                  colSpan={showColdColumn ? 2 : 1}
                   style={{
                     border: cellBorder,
                     borderTop: r === 0 ? '2px solid #000000' : cellBorder,

@@ -127,6 +127,7 @@ export const PattiTab: React.FC<PattiTabProps> = ({
   const [rdPerBag, setRdPerBag] = useState<number>(DEFAULT_RD_PER_BAG);
   const [localTransportPerBag, setLocalTransportPerBag] = useState<number>(DEFAULT_LOCAL_TRANSPORT_PER_BAG);
   const [hamaliPerBag, setHamaliPerBag] = useState<number>(DEFAULT_HAMALI_PER_BAG);
+  const [showColdColumn, setShowColdColumn] = useState<boolean>(true);
   const [items, setItems] = useState<PattiLotItem[]>(() =>
     initialPartition.unlocked.map((tx) => buildPattiItemFromTransaction(tx, taram, defaultBagCost))
   );
@@ -342,6 +343,7 @@ export const PattiTab: React.FC<PattiTabProps> = ({
     setRdPerBag(DEFAULT_RD_PER_BAG);
     setLocalTransportPerBag(DEFAULT_LOCAL_TRANSPORT_PER_BAG);
     setHamaliPerBag(DEFAULT_HAMALI_PER_BAG);
+    setShowColdColumn(true);
     setItems([]);
   };
 
@@ -382,6 +384,7 @@ export const PattiTab: React.FC<PattiTabProps> = ({
         : DEFAULT_LOCAL_TRANSPORT_PER_BAG
     );
     setHamaliPerBag(patti.hamaliPerBag !== undefined ? Number(patti.hamaliPerBag) : DEFAULT_HAMALI_PER_BAG);
+    setShowColdColumn(patti.showColdColumn !== false);
     const txById = new Map(transactions.map((t) => [t.transactionId, t]));
     setItems(
       patti.items.map((it) => ({
@@ -418,6 +421,7 @@ export const PattiTab: React.FC<PattiTabProps> = ({
         rdPerBag: Number(rdPerBag) || 0,
         localTransportPerBag: Number(localTransportPerBag) || 0,
         hamaliPerBag: Number(hamaliPerBag) || 0,
+        showColdColumn,
         items,
         createdAt: existing?.createdAt || now,
         updatedAt: now
@@ -985,6 +989,18 @@ export const PattiTab: React.FC<PattiTabProps> = ({
           <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
+              onClick={() => setShowColdColumn((prev) => !prev)}
+              className={`px-3 py-1.5 border rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors ${
+                showColdColumn
+                  ? 'bg-sky-50 hover:bg-sky-100 text-sky-800 border-sky-200'
+                  : 'bg-slate-100 hover:bg-slate-200 text-slate-600 border-slate-200'
+              }`}
+              title={showColdColumn ? 'Remove Cold column from table & print' : 'Show Cold column in table & print'}
+            >
+              <span>{showColdColumn ? 'Cold Column: On' : 'Cold Column: Off'}</span>
+            </button>
+            <button
+              type="button"
               onClick={handleOpenPicker}
               className="px-3 py-1.5 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 rounded-xl text-xs font-bold flex items-center gap-1 cursor-pointer"
             >
@@ -1050,7 +1066,21 @@ export const PattiTab: React.FC<PattiTabProps> = ({
                     <th className="py-2.5 px-3 text-right w-24">Quintals</th>
                     <th className="py-2.5 px-3 text-right w-24">Rate</th>
                     <th className="py-2.5 px-3 min-w-[140px]">Name</th>
-                    <th className="py-2.5 px-3 min-w-[140px]">Cold</th>
+                    {showColdColumn && (
+                      <th className="py-2.5 px-3 min-w-[140px]">
+                        <div className="flex items-center justify-between gap-1.5">
+                          <span>Cold</span>
+                          <button
+                            type="button"
+                            onClick={() => setShowColdColumn(false)}
+                            title="Remove Cold column"
+                            className="p-0.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded cursor-pointer"
+                          >
+                            <X className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
+                      </th>
+                    )}
                     <th className="py-2.5 px-3 text-center w-24">Mark</th>
                     <th className="py-2.5 px-3 text-center w-20">Lot</th>
                     <th className="py-2.5 px-3 text-center w-24">Actions</th>
@@ -1097,16 +1127,18 @@ export const PattiTab: React.FC<PattiTabProps> = ({
                           className="w-full font-semibold text-slate-800 px-2.5 py-1 bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:border-emerald-500"
                         />
                       </td>
-                      <td className="py-1.5 px-2">
-                        <input
-                          type="text"
-                          list="patti-cold-storage-list"
-                          value={item.coldStorage || ''}
-                          onChange={(e) => updateItemField(idx, 'coldStorage', e.target.value)}
-                          placeholder="Cold Storage"
-                          className="w-full font-medium text-sky-800 px-2.5 py-1 bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:border-emerald-500"
-                        />
-                      </td>
+                      {showColdColumn && (
+                        <td className="py-1.5 px-2">
+                          <input
+                            type="text"
+                            list="patti-cold-storage-list"
+                            value={item.coldStorage || ''}
+                            onChange={(e) => updateItemField(idx, 'coldStorage', e.target.value)}
+                            placeholder="Cold Storage"
+                            className="w-full font-medium text-sky-800 px-2.5 py-1 bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:border-emerald-500"
+                          />
+                        </td>
+                      )}
                       <td className="py-1.5 px-2">
                         <input
                           type="text"
@@ -1803,6 +1835,7 @@ export const PattiTab: React.FC<PattiTabProps> = ({
         expenses={expenses}
         lorryFreightKmm={lorryFreightKmm}
         lorryFreightCl={lorryFreightCl}
+        showColdColumn={showColdColumn}
         items={items}
         isPreviewOpen={isPreviewOpen}
         isPrinting={isPrinting}
