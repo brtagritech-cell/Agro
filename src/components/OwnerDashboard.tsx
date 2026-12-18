@@ -78,7 +78,7 @@ interface OwnerDashboardProps {
   ) => Promise<{ success: boolean; message: string; data?: Transaction }>;
   onDeleteWeights?: (transactionId: string) => Promise<{ success: boolean; message: string; data?: Transaction }>;
   onUpdateOwnerRate?: (transactionId: string, newRate: number, newTotalValue?: number) => Promise<{ success: boolean; message: string; data?: Transaction }>;
-  onTabChange: (tab: 'dashboard' | 'ledger') => void;
+  onTabChange: (tab: 'dashboard' | 'ledger' | 'patti') => void;
   onRefresh?: () => void;
   onDeleteTransaction?: (txId: string) => Promise<{ success: boolean; message: string }>;
   onEditTransaction?: (originalTxId: string, updatedData: Partial<Transaction>) => Promise<{ success: boolean; message: string }>;

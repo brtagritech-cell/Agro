@@ -20,13 +20,15 @@ import {
   mapDbTransactionRow,
   upsertLocalTransactionCache,
   removeLocalTransactionCache,
+  applyRemoteTenantPattis,
   type Transaction 
 } from './services/sheetService';
 import { supabase } from './services/supabaseClient';
-import { LogOut, LayoutDashboard, FileSpreadsheet, CheckCircle, AlertTriangle, X, Zap } from 'lucide-react';
+import { LogOut, LayoutDashboard, FileSpreadsheet, CheckCircle, AlertTriangle, X, Zap, Receipt } from 'lucide-react';
 import { AdminDashboard } from './components/AdminDashboard';
 import { SupabaseConnectModal } from './components/SupabaseConnectModal';
 import { LogoutConfirmModal } from './components/LogoutConfirmModal';
+import { PattiTab } from './components/PattiTab';
 
 const getSubRouteStorageKey = (prefix: string) => {
   const subUrl = getCurrentSubUrl();
@@ -52,7 +54,8 @@ function App() {
     sortTransactionsDesc(getMockTransactions())
   );
   const [isLoading, setIsLoading] = useState(false);
-  const [activeTab, setActiveTab] = useState<'dashboard' | 'ledger'>('dashboard');
+  const [activeTab, setActiveTab] = useState<'dashboard' | 'ledger' | 'patti'>('dashboard');
+  const [pattiInitialTxIds, setPattiInitialTxIds] = useState<string[]>([]);
   const [isAdminView, setIsAdminView] = useState<boolean>(false);
   const [isDbModalOpen, setIsDbModalOpen] = useState<boolean>(false);
   const [isLogoutModalOpen, setIsLogoutModalOpen] = useState<boolean>(false);
@@ -229,7 +232,14 @@ function App() {
       .on(
         'postgres_changes',
         { event: '*', schema: 'public', table: 'tenants' },
-        () => {
+        (payload: any) => {
+          const row = payload?.new;
+          if (row && row.sub_url) {
+            const rowSlug = String(row.sub_url).replace(/\//g, '').toLowerCase();
+            if (rowSlug === currentSlug) {
+              applyRemoteTenantPattis(row.sub_url, row.sub_user_passwords);
+            }
+          }
           void fetchTenantsFromSupabase();
         }
       )
@@ -635,6 +645,17 @@ function App() {
               <FileSpreadsheet className="h-3.5 w-3.5 sm:h-4 sm:w-4 text-emerald-600" />
               <span>Ledger</span>
             </button>
+            <button
+              onClick={() => setActiveTab('patti')}
+              className={`flex items-center gap-1.5 px-3 sm:px-4 py-1.5 text-xs sm:text-sm font-semibold rounded-lg transition-all ${
+                activeTab === 'patti'
+                  ? 'bg-white text-slate-800 shadow-sm'
+                  : 'text-slate-500 hover:text-slate-800'
+              }`}
+            >
+              <Receipt className="h-3.5 w-3.5 sm:h-4 sm:w-4 text-emerald-600" />
+              <span>Patti</span>
+            </button>
           </div>
 
           {/* Header Action Buttons */}
@@ -675,7 +696,7 @@ function App() {
             onTabChange={setActiveTab}
             onRefresh={loadData}
           />
-        ) : (
+        ) : activeTab === 'ledger' ? (
           <MasterDataGrid
             transactions={transactions}
             onRefresh={loadData}
@@ -686,6 +707,20 @@ function App() {
             onDeleteTransaction={handleDeleteTransaction}
             onEditTransaction={handleEditTransaction}
             onAddTransaction={handleAddTransaction}
+            onCreatePattiFromSelected={(txIds) => {
+              setPattiInitialTxIds(txIds);
+              setActiveTab('patti');
+            }}
+          />
+        ) : (
+          <PattiTab
+            transactions={transactions}
+            initialSelectedTxIds={pattiInitialTxIds}
+            onConsumeInitialTxIds={() => setPattiInitialTxIds([])}
+            onNotify={(message, type) => {
+              setToast({ message, type });
+              setTimeout(() => setToast(null), 3500);
+            }}
           />
         )}
       </main>
@@ -716,6 +751,19 @@ function App() {
         >
           <FileSpreadsheet className={`h-5 w-5 ${activeTab === 'ledger' ? 'text-red-600' : 'text-slate-400'}`} />
           <span className="text-[10px] mt-0.5 leading-none">Ledger</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setActiveTab('patti')}
+          className={`flex flex-col items-center justify-center py-1.5 px-3 rounded-xl transition-all app-tap min-w-[64px] ${
+            activeTab === 'patti'
+              ? 'text-red-600 font-bold'
+              : 'text-slate-400 hover:text-slate-600 font-medium'
+          }`}
+        >
+          <Receipt className={`h-5 w-5 ${activeTab === 'patti' ? 'text-red-600' : 'text-slate-400'}`} />
+          <span className="text-[10px] mt-0.5 leading-none">Patti</span>
         </button>
 
         <button

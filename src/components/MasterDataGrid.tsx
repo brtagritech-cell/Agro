@@ -17,12 +17,16 @@ import {
   Plus,
   Snowflake,
   Eye,
-  X
+  X,
+  Receipt,
+  Lock
 } from 'lucide-react';
 import { 
   type Transaction, 
   getCurrentTenant, 
   isWeightPending,
+  getLockedPattiLotMap,
+  PATTIS_UPDATED_EVENT,
   updateWeight as defaultUpdateWeight,
   deleteTransaction as defaultDeleteTx,
   deleteTransactionWeights as defaultDeleteWeights,
@@ -82,6 +86,7 @@ interface MasterDataGridProps {
   onDeleteTransaction?: (txId: string) => Promise<{ success: boolean; message: string }>;
   onEditTransaction?: (originalTxId: string, updatedData: Partial<Transaction>) => Promise<{ success: boolean; message: string }>;
   onAddTransaction?: (tx: Omit<Transaction, 'totalValue'>) => Promise<{ success: boolean; message: string; data?: Transaction }>;
+  onCreatePattiFromSelected?: (txIds: string[]) => void;
 }
 
 export const MasterDataGrid: React.FC<MasterDataGridProps> = ({ 
@@ -89,11 +94,12 @@ export const MasterDataGrid: React.FC<MasterDataGridProps> = ({
   onRefresh,
   isLoading,
   onUpdateWeight,
-  onDeleteWeights,
   onUpdateOwnerRate,
+  onDeleteWeights,
   onDeleteTransaction,
   onEditTransaction,
-  onAddTransaction
+  onAddTransaction,
+  onCreatePattiFromSelected
 }) => {
   // Add Transaction Modal state
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
@@ -271,8 +277,19 @@ export const MasterDataGrid: React.FC<MasterDataGridProps> = ({
     return matchesSubUser;
   });
 
+  const [pattiSyncTick, setPattiSyncTick] = useState(0);
+  useEffect(() => {
+    const handlePattiSync = () => setPattiSyncTick((v) => v + 1);
+    window.addEventListener(PATTIS_UPDATED_EVENT, handlePattiSync);
+    return () => window.removeEventListener(PATTIS_UPDATED_EVENT, handlePattiSync);
+  }, []);
+
   const taram = currentTenant?.taram ?? 1.100;
   const bagCost = currentTenant?.bagCost ?? 25;
+  const lockedPattiLots = useMemo(() => {
+    void pattiSyncTick;
+    return getLockedPattiLotMap();
+  }, [transactions, pattiSyncTick]);
 
   // Helper to get net weight in kg for a transaction (matches ViewWeightDetailsModal calculation)
   const getTxNetWeightKg = (tx: Transaction): number | null => {
@@ -996,6 +1013,27 @@ export const MasterDataGrid: React.FC<MasterDataGridProps> = ({
                 <Printer className="h-3.5 w-3.5" />
                 <span>Print Weights ({selectedTransactions.length})</span>
               </button>
+              {onCreatePattiFromSelected && (() => {
+                const unlockedIds = selectedTransactions
+                  .filter((t) => !lockedPattiLots.has(t.transactionId))
+                  .map((t) => t.transactionId);
+                return (
+                  <button
+                    type="button"
+                    disabled={unlockedIds.length === 0}
+                    onClick={() => onCreatePattiFromSelected(unlockedIds)}
+                    className="px-3.5 py-1.5 bg-emerald-600 hover:bg-emerald-700 active:bg-emerald-800 disabled:opacity-50 disabled:cursor-not-allowed text-white rounded-xl text-xs font-bold transition-all shadow-sm flex items-center gap-1.5 cursor-pointer"
+                    title={
+                      unlockedIds.length === 0
+                        ? 'All selected lots are already locked in saved Pattis'
+                        : 'Send unlocked selected lots to Patti Tab'
+                    }
+                  >
+                    <Receipt className="h-3.5 w-3.5" />
+                    <span>Create Patti ({unlockedIds.length})</span>
+                  </button>
+                );
+              })()}
               <button
                 type="button"
                 onClick={clearSelection}
@@ -1055,6 +1093,15 @@ export const MasterDataGrid: React.FC<MasterDataGridProps> = ({
                         <span className="text-[10px] font-bold text-sky-700 bg-sky-50 border border-sky-200 px-2 py-0.5 rounded-md flex items-center gap-1" title={tx.coldStorageName ? `Cold Storage: ${tx.coldStorageName}` : 'AC Lot'}>
                           <Snowflake className="w-3 h-3 text-sky-500" />
                           <span>AC{tx.coldStorageName ? ` (${tx.coldStorageName})` : ''}</span>
+                        </span>
+                      )}
+                      {lockedPattiLots.has(tx.transactionId) && (
+                        <span
+                          className="text-[10px] font-bold text-rose-700 bg-rose-50 border border-rose-200 px-2 py-0.5 rounded-md inline-flex items-center gap-1"
+                          title={`Locked in ${lockedPattiLots.get(tx.transactionId)}`}
+                        >
+                          <Lock className="w-2.5 h-2.5 text-rose-600" />
+                          <span>Locked • {lockedPattiLots.get(tx.transactionId)}</span>
                         </span>
                       )}
                     </div>
@@ -1261,6 +1308,15 @@ export const MasterDataGrid: React.FC<MasterDataGridProps> = ({
                             <span className="inline-flex items-center gap-1 text-[10px] font-bold text-sky-700 bg-sky-50 border border-sky-200 px-1.5 py-0.2 rounded w-fit" title={tx.coldStorageName ? `Cold Storage: ${tx.coldStorageName}` : 'AC'}>
                               <Snowflake className="w-2.5 h-2.5 text-sky-500" />
                               AC{tx.coldStorageName ? ` • ${tx.coldStorageName}` : ''}
+                            </span>
+                          )}
+                          {lockedPattiLots.has(tx.transactionId) && (
+                            <span
+                              className="inline-flex items-center gap-1 text-[10px] font-bold text-rose-700 bg-rose-50 border border-rose-200 px-1.5 py-0.2 rounded w-fit"
+                              title={`Locked in ${lockedPattiLots.get(tx.transactionId)}`}
+                            >
+                              <Lock className="w-2.5 h-2.5 text-rose-600" />
+                              Locked • {lockedPattiLots.get(tx.transactionId)}
                             </span>
                           )}
                         </div>

@@ -27,6 +27,45 @@ export interface Transaction {
   previousDate?: string;
 }
 
+export interface PattiLotItem {
+  transactionId: string;
+  lot: string;
+  mark: string;
+  name: string;
+  coldStorage?: string;
+  rate: number;
+  quintals: number;
+  bags: number;
+  amount: number;
+}
+
+export interface PattiExpenseItem {
+  id: string;
+  label: string;
+  amount: number;
+  note?: string;
+}
+
+export interface PattiRecord {
+  id: string;
+  subUrl: string;
+  coldStorageName: string;
+  date: string;
+  bondNumber: string;
+  khana: string;
+  bagCostPerBag: number;
+  totalExpenses: number;
+  expenses?: PattiExpenseItem[];
+  lorryFreightKmm?: number;
+  lorryFreightCl?: number;
+  rdPerBag?: number;
+  hamaliPerBag?: number;
+  localTransportPerBag?: number;
+  items: PattiLotItem[];
+  createdAt: string;
+  updatedAt: string;
+}
+
 export interface TenantConfig {
   subUrl: string; // e.g. "/BRT/" or "/BRT/Test1/"
   companyName?: string; // Company / Business name (e.g. "BRT Spices", "AgroSync Logistics")
@@ -485,6 +524,14 @@ export function fetchTenantsFromSupabase(): Promise<{ success: boolean; tenants:
           };
         });
         localStorage.setItem(TENANTS_STORAGE_KEY, JSON.stringify(mappedTenants));
+        mappedTenants.forEach(t => {
+          const remotePattis = t.subUserPasswords?._pattis;
+          if (Array.isArray(remotePattis)) {
+            const slug = normalizeSubUrl(t.subUrl).replace(/\//g, '').toLowerCase() || 'default';
+            localStorage.setItem(`agrosync_pattis_${slug}`, JSON.stringify(remotePattis));
+          }
+        });
+        notifyPattisUpdated();
         return { success: true, tenants: mappedTenants };
       }
 
@@ -528,9 +575,18 @@ export async function updateBranchConfiguration(
     };
     tenants.push(newT);
   } else {
+    const existingPasswords = tenants[index].subUserPasswords || {};
+    const mergedPasswords = updatedData.subUserPasswords
+      ? {
+          ...(existingPasswords._master_data ? { _master_data: existingPasswords._master_data } : {}),
+          ...(existingPasswords._pattis ? { _pattis: existingPasswords._pattis } : {}),
+          ...updatedData.subUserPasswords
+        }
+      : existingPasswords;
     tenants[index] = {
       ...tenants[index],
-      ...updatedData
+      ...updatedData,
+      subUserPasswords: mergedPasswords
     };
   }
 
@@ -1568,4 +1624,163 @@ export async function editTransaction(
     message: 'Transaction updated successfully.',
     data: updatedTx
   };
+}
+
+export const PATTIS_UPDATED_EVENT = 'agrosync-pattis-updated';
+
+export function notifyPattisUpdated(): void {
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent(PATTIS_UPDATED_EVENT));
+  }
+}
+
+export function applyRemoteTenantPattis(subUrl: string, subUserPasswords: Record<string, any> | null | undefined): void {
+  if (!subUrl || !subUserPasswords) return;
+  const remotePattis = subUserPasswords._pattis;
+  if (!Array.isArray(remotePattis)) return;
+  const normalized = normalizeSubUrl(subUrl).toLowerCase();
+  const slug = normalized.replace(/\//g, '') || 'default';
+  localStorage.setItem(`agrosync_pattis_${slug}`, JSON.stringify(remotePattis));
+
+  const tenants = getTenants();
+  const idx = tenants.findIndex(t => normalizeSubUrl(t.subUrl).toLowerCase() === normalized);
+  if (idx !== -1) {
+    tenants[idx] = {
+      ...tenants[idx],
+      subUserPasswords: {
+        ...(tenants[idx].subUserPasswords || {}),
+        ...subUserPasswords
+      }
+    };
+    localStorage.setItem(TENANTS_STORAGE_KEY, JSON.stringify(tenants));
+  }
+  notifyPattisUpdated();
+}
+
+function getPattisStorageKey(): string {
+  const tenant = getCurrentTenant();
+  const slug = normalizeSubUrl(tenant.subUrl).replace(/\//g, '').toLowerCase() || 'default';
+  return `agrosync_pattis_${slug}`;
+}
+
+export function getSavedPattis(): PattiRecord[] {
+  const key = getPattisStorageKey();
+  const raw = localStorage.getItem(key);
+  if (raw) {
+    try {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) {
+        return parsed;
+      }
+    } catch {
+      // ignore parse errors
+    }
+  }
+  const tenant = getCurrentTenant();
+  const tenantPattis = tenant.subUserPasswords?._pattis;
+  if (Array.isArray(tenantPattis)) {
+    localStorage.setItem(key, JSON.stringify(tenantPattis));
+    return tenantPattis as PattiRecord[];
+  }
+  return [];
+}
+
+async function persistPattis(pattis: PattiRecord[]): Promise<{ success: boolean; message: string; pattis: PattiRecord[] }> {
+  const key = getPattisStorageKey();
+  localStorage.setItem(key, JSON.stringify(pattis));
+
+  const tenants = getTenants();
+  const current = getCurrentTenant();
+  const normalized = normalizeSubUrl(current.subUrl).toLowerCase();
+  const idx = tenants.findIndex(t => normalizeSubUrl(t.subUrl).toLowerCase() === normalized);
+  if (idx !== -1) {
+    const nextPasswords = {
+      ...(tenants[idx].subUserPasswords || {}),
+      _pattis: pattis,
+      _master_data: {
+        bagCost: tenants[idx].bagCost ?? 25,
+        taram: tenants[idx].taram ?? 1.100,
+        companyName: tenants[idx].companyName || '',
+        coldStorages: tenants[idx].coldStorages || []
+      }
+    };
+    tenants[idx] = {
+      ...tenants[idx],
+      subUserPasswords: nextPasswords
+    };
+    localStorage.setItem(TENANTS_STORAGE_KEY, JSON.stringify(tenants));
+    notifyPattisUpdated();
+
+    if (isSupabaseEnabled()) {
+      try {
+        const { data: updatedRows, error: updateErr } = await supabase
+          .from('tenants')
+          .update({ sub_user_passwords: nextPasswords })
+          .eq('sub_url', tenants[idx].subUrl)
+          .select('sub_url');
+
+        if (!updateErr && updatedRows && updatedRows.length > 0) {
+          return { success: true, message: 'Patti saved and synced.', pattis };
+        }
+        const fallbackRes = await syncBranchesToSheet([tenants[idx]]);
+        return {
+          success: true,
+          message: fallbackRes.success ? 'Patti saved and synced.' : 'Patti saved locally.',
+          pattis
+        };
+      } catch (err) {
+        console.warn('Fast patti sync note:', err);
+        return { success: true, message: 'Patti saved locally.', pattis };
+      }
+    }
+    return { success: true, message: 'Patti saved locally.', pattis };
+  }
+
+  notifyPattisUpdated();
+  return { success: true, message: 'Patti saved locally.', pattis };
+}
+
+export function getLockedPattiLotMap(excludePattiId?: string): Map<string, string> {
+  const map = new Map<string, string>();
+  const pattis = getSavedPattis();
+  pattis.forEach((p) => {
+    if (excludePattiId && p.id === excludePattiId) return;
+    const label = p.bondNumber
+      ? `Lorry ${p.bondNumber}`
+      : p.coldStorageName
+        ? `Permit ${p.coldStorageName}`
+        : 'Saved Patti';
+    p.items.forEach((it) => {
+      if (!map.has(it.transactionId)) {
+        map.set(it.transactionId, label);
+      }
+    });
+  });
+  return map;
+}
+
+export async function savePattiRecord(patti: PattiRecord): Promise<{ success: boolean; message: string; pattis: PattiRecord[] }> {
+  const current = getSavedPattis();
+  const lockedMap = getLockedPattiLotMap(patti.id);
+  const conflicting = patti.items.find((it) => lockedMap.has(it.transactionId));
+  if (conflicting) {
+    const ownerLabel = lockedMap.get(conflicting.transactionId);
+    return {
+      success: false,
+      message: `Lot #${conflicting.lot} is already locked in ${ownerLabel} and cannot be added to another Patti.`,
+      pattis: current
+    };
+  }
+  const existingIdx = current.findIndex(p => p.id === patti.id);
+  const next =
+    existingIdx >= 0
+      ? current.map((p, i) => (i === existingIdx ? patti : p))
+      : [patti, ...current];
+  return persistPattis(next);
+}
+
+export async function deletePattiRecord(pattiId: string): Promise<{ success: boolean; message: string; pattis: PattiRecord[] }> {
+  const current = getSavedPattis();
+  const next = current.filter(p => p.id !== pattiId);
+  return persistPattis(next);
 }
