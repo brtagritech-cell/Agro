@@ -578,7 +578,7 @@ export const SubUserDashboard: React.FC<SubUserDashboardProps> = ({
   });
 
   return (
-    <div className="w-full max-w-5xl mx-auto space-y-4 sm:space-y-6 p-1 sm:p-2 pb-12 overflow-x-hidden">
+    <div className="w-full max-w-5xl mx-auto space-y-4 sm:space-y-6 p-1 sm:p-2 pb-12 overflow-x-clip">
       
       {/* Sub-User Terminal Header */}
       <div className="bg-white p-3.5 sm:p-5 rounded-2xl border border-slate-100 shadow-soft flex items-center justify-between gap-2">
@@ -786,33 +786,35 @@ export const SubUserDashboard: React.FC<SubUserDashboardProps> = ({
           </div>
         </div>
 
-        {/* Queue Search Bar */}
-        <div className="relative">
-          <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400 pointer-events-none" />
-          <input
-            type="text"
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Search by Lot, Transaction ID, Agent, Mark, Cold Storage, Bags..."
-            aria-label="Search tasks queue"
-            className={`w-full pl-10 ${searchQuery ? 'pr-28' : 'pr-4'} py-2 sm:py-2.5 bg-white border border-slate-200 rounded-xl shadow-2xs focus:bg-white focus:border-emerald-500 text-xs sm:text-sm font-medium text-slate-700 placeholder:text-slate-400 transition-all`}
-          />
-          {searchQuery && (
-            <div className="absolute right-2 top-1/2 -translate-y-1/2 flex items-center gap-1.5">
-              <span className="text-[10px] font-bold font-mono text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-md border border-emerald-200">
-                {displayTransactions.length} found
-              </span>
-              <button
-                type="button"
-                onClick={() => setSearchQuery('')}
-                className="p-1 text-slate-400 hover:text-slate-700 hover:bg-slate-100 rounded-lg transition-all cursor-pointer"
-                title="Clear search"
-                aria-label="Clear search"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-          )}
+        {/* Queue Search Bar (sticky on mobile so everything else scrolls underneath it) */}
+        <div className="sticky top-0 z-30 -mx-3 px-3 py-2 bg-[#F8F9FA]/95 backdrop-blur-md sm:static sm:z-auto sm:mx-0 sm:px-0 sm:py-0 sm:bg-transparent sm:backdrop-blur-none">
+          <div className="relative">
+            <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400 pointer-events-none" />
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Search by Lot, Transaction ID, Agent, Mark, Cold Storage, Bags..."
+              aria-label="Search tasks queue"
+              className={`w-full pl-10 ${searchQuery ? 'pr-28' : 'pr-4'} py-2 sm:py-2.5 bg-white border border-slate-200 rounded-xl shadow-sm sm:shadow-2xs focus:bg-white focus:border-emerald-500 text-xs sm:text-sm font-medium text-slate-700 placeholder:text-slate-400 transition-all`}
+            />
+            {searchQuery && (
+              <div className="absolute right-2 top-1/2 -translate-y-1/2 flex items-center gap-1.5">
+                <span className="text-[10px] font-bold font-mono text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-md border border-emerald-200">
+                  {displayTransactions.length} found
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setSearchQuery('')}
+                  className="p-1 text-slate-400 hover:text-slate-700 hover:bg-slate-100 rounded-lg transition-all cursor-pointer"
+                  title="Clear search"
+                  aria-label="Clear search"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+            )}
+          </div>
         </div>
 
         {/* Secondary Sub-User Breakdown Filter (shown when All is selected) */}
@@ -985,7 +987,7 @@ export const SubUserDashboard: React.FC<SubUserDashboardProps> = ({
         ) : (
           <div
             ref={queueListRef}
-            className="space-y-2 max-h-[calc(100dvh-350px)] sm:max-h-[calc(100dvh-390px)] min-h-[280px] overflow-y-auto overscroll-contain p-0.5 pr-1.5 sm:pr-2 pb-1 touch-pan-y queue-scroll"
+            className="space-y-2 p-0.5 pb-1 sm:max-h-[calc(100dvh-390px)] sm:min-h-[280px] sm:overflow-y-auto sm:overscroll-contain sm:pr-2 sm:touch-pan-y sm:queue-scroll"
             style={{ WebkitOverflowScrolling: 'touch' }}
           >
             {displayTransactions.map((tx) => {
