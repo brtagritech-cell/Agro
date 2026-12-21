@@ -35,7 +35,8 @@ import { getTransactionWeightSummary } from '../utils/weightUtils';
 import {
   buildPattiItemFromTransaction,
   computePattiTotals,
-  createDefaultPattiExpenses
+  createDefaultPattiExpenses,
+  kgToTruncatedQuintals
 } from '../utils/pattiUtils';
 import { PattiPrintSheet } from './PattiPrintSheet';
 
@@ -354,27 +355,43 @@ export const PattiTab: React.FC<PattiTabProps> = ({
     setBondNumber(patti.bondNumber);
     setKhana(patti.khana);
     setBagCostPerBag(patti.bagCostPerBag);
-    const loadedExpenses =
+    const txById = new Map(transactions.map((t) => [t.transactionId, t]));
+    const loadedItems = patti.items.map((it) => {
+      const tx = txById.get(it.transactionId);
+      const coldStorage =
+        it.coldStorage !== undefined ? it.coldStorage : tx?.coldStorageName || '';
+      if (tx) {
+        const summary = getTransactionWeightSummary(tx, taram, patti.bagCostPerBag);
+        if (summary.isWeighed) {
+          const quintals = kgToTruncatedQuintals(summary.netWeight);
+          const rate = Number(it.rate) || 0;
+          const amount = Number((quintals * rate).toFixed(2));
+          return { ...it, coldStorage, quintals, amount };
+        }
+      }
+      return { ...it, coldStorage };
+    });
+    const nextGoodsPlusBags = computePattiTotals(loadedItems, patti.bagCostPerBag, 0).goodsPlusBagsTotal;
+    const loadedExpenses = (
       Array.isArray(patti.expenses) && patti.expenses.length > 0
         ? patti.expenses.map((e) => ({ ...e }))
-        : createDefaultPattiExpenses(patti.totalExpenses || 0);
-    setExpenses(
-      loadedExpenses.map((e) => {
-        if (
-          e.label.trim().toLowerCase() === 'tax' &&
-          patti.khana &&
-          e.amount === 0 &&
-          !(e.note || '').trim()
-        ) {
-          return {
-            ...e,
-            note: patti.khana,
-            amount: calculateTaxSixPercent(patti.khana)
-          };
-        }
-        return e;
-      })
-    );
+        : createDefaultPattiExpenses(patti.totalExpenses || 0)
+    ).map((e) => {
+      if (
+        e.label.trim().toLowerCase() === 'tax' &&
+        patti.khana &&
+        e.amount === 0 &&
+        !(e.note || '').trim()
+      ) {
+        return {
+          ...e,
+          note: patti.khana,
+          amount: calculateTaxSixPercent(patti.khana)
+        };
+      }
+      return e;
+    });
+    setExpenses(recalculateCommissionRows(loadedExpenses, nextGoodsPlusBags));
     setLorryFreightKmm(Number(patti.lorryFreightKmm) || 0);
     setLorryFreightCl(Number(patti.lorryFreightCl) || 0);
     setRdPerBag(patti.rdPerBag !== undefined ? Number(patti.rdPerBag) : DEFAULT_RD_PER_BAG);
@@ -385,16 +402,7 @@ export const PattiTab: React.FC<PattiTabProps> = ({
     );
     setHamaliPerBag(patti.hamaliPerBag !== undefined ? Number(patti.hamaliPerBag) : DEFAULT_HAMALI_PER_BAG);
     setShowColdColumn(patti.showColdColumn !== false);
-    const txById = new Map(transactions.map((t) => [t.transactionId, t]));
-    setItems(
-      patti.items.map((it) => ({
-        ...it,
-        coldStorage:
-          it.coldStorage !== undefined
-            ? it.coldStorage
-            : txById.get(it.transactionId)?.coldStorageName || ''
-      }))
-    );
+    setItems(loadedItems);
   };
 
   const handleSavePatti = async () => {
@@ -1727,7 +1735,7 @@ export const PattiTab: React.FC<PattiTabProps> = ({
                       const isLocked = Boolean(savedPattiBadge);
                       const isDisabled = alreadyInCurrent || isLocked;
                       const summary = getTransactionWeightSummary(tx, taram, bagCostPerBag);
-                      const quintals = summary.isWeighed ? (summary.netWeight / 100).toFixed(2) : '-';
+                      const quintals = summary.isWeighed ? kgToTruncatedQuintals(summary.netWeight).toFixed(2) : '-';
                       const isChecked = pickerSelectedIds.has(tx.transactionId);
                       return (
                         <tr

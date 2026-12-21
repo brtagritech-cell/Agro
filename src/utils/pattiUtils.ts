@@ -32,13 +32,24 @@ export interface PattiSummaryTotals {
   finalLandedRate: number;
 }
 
+/**
+ * Convert net weight in kg to quintals by dropping fractional kg decimals
+ * (e.g. 1988.60 kg -> 19.88 qtl, 995.50 kg -> 9.95 qtl).
+ */
+export function kgToTruncatedQuintals(netWeightKg: number): number {
+  const kg = Number(netWeightKg) || 0;
+  if (kg <= 0) return 0;
+  const wholeKg = Math.floor(kg + 1e-6);
+  return Number((wholeKg / 100).toFixed(2));
+}
+
 export function buildPattiItemFromTransaction(
   tx: Transaction,
   taram: number,
   bagCostPerBag: number
 ): PattiLotItem {
   const summary = getTransactionWeightSummary(tx, taram, bagCostPerBag);
-  const quintals = summary.isWeighed ? Number((summary.netWeight / 100).toFixed(2)) : 0;
+  const quintals = summary.isWeighed ? kgToTruncatedQuintals(summary.netWeight) : 0;
   const rate = Number(summary.effectiveRate) || 0;
   const bags = Number(summary.totalBags) || 0;
   const amount = Number((quintals * rate).toFixed(2));
