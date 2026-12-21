@@ -152,23 +152,6 @@ export function getQueryParam(name: string): string | null {
   return null;
 }
 
-export function hasExplicitBranchRoute(): boolean {
-  const siteParam = getQueryParam('site');
-  if (siteParam) {
-    const normalized = normalizeSubUrl(siteParam).toLowerCase();
-    return normalized !== '/' && normalized !== '/admin/';
-  }
-
-  const hash = window.location.hash;
-  if (hash && hash.startsWith('#/')) {
-    const cleanHash = hash.substring(1).split('?')[0];
-    const normalized = normalizeSubUrl(cleanHash).toLowerCase();
-    return normalized !== '/' && normalized !== '/admin/';
-  }
-
-  return false;
-}
-
 export function getCurrentSubUrl(): string {
   const siteParam = getQueryParam('site');
   if (siteParam) {
@@ -260,7 +243,19 @@ export function getCurrentTenant(): TenantConfig {
     };
   }
   
-  // 3. Fallback for custom unconfigured dynamic path: create an isolated dedicated tenant
+  // 3. Default root /docs/ launch routes to the Agro Logistics (/Agro/) portal (with Master Admin Login link)
+  if (normalizedCurrent === '/' || normalizedCurrent === '/docs/' || normalizedCurrent.endsWith('/docs/')) {
+    const agroTenant = tenants.find(t => normalizeSubUrl(t.subUrl).replace(/\//g, '').toLowerCase() === 'agro')
+      || DEFAULT_TENANTS.find(t => normalizeSubUrl(t.subUrl).replace(/\//g, '').toLowerCase() === 'agro');
+    if (agroTenant) {
+      return {
+        ...agroTenant,
+        subUrl: normalizeSubUrl(agroTenant.subUrl)
+      };
+    }
+  }
+
+  // 4. Fallback for custom unconfigured dynamic path: create an isolated dedicated tenant
   if (normalizedCurrent !== '/' && normalizedCurrent !== '/admin/') {
     const branchName = currentSlug.toUpperCase() || 'BRANCH';
     return {

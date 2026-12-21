@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { ShieldCheck, User, Lock, AlertCircle, Settings, Zap } from 'lucide-react';
-import { getCurrentTenant, getCurrentSubUrl, hasExplicitBranchRoute } from '../services/sheetService';
+import { getCurrentTenant, getCurrentSubUrl } from '../services/sheetService';
 import { SupabaseConnectModal } from './SupabaseConnectModal';
 import { getSupabaseCredentials } from '../services/supabaseClient';
 
@@ -55,7 +55,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onLoginSuccess, onEnte
 
   const isAgroBranch = normalizedPath === 'agro' || tenantNormalizedSubUrl === 'agro' || companyNameLower.includes('agro logistics');
   const isAdminRoute = normalizedPath === 'admin' || tenantNormalizedSubUrl === 'admin';
-  const showAdminLogin = isAgroBranch || isAdminRoute || !hasExplicitBranchRoute();
+  const showAdminLogin = isAgroBranch || isAdminRoute;
 
   const handleSupabaseUpdated = () => {
     setSupabaseCreds(getSupabaseCredentials());
