@@ -152,6 +152,23 @@ export function getQueryParam(name: string): string | null {
   return null;
 }
 
+export function hasExplicitBranchRoute(): boolean {
+  const siteParam = getQueryParam('site');
+  if (siteParam) {
+    const normalized = normalizeSubUrl(siteParam).toLowerCase();
+    return normalized !== '/' && normalized !== '/admin/';
+  }
+
+  const hash = window.location.hash;
+  if (hash && hash.startsWith('#/')) {
+    const cleanHash = hash.substring(1).split('?')[0];
+    const normalized = normalizeSubUrl(cleanHash).toLowerCase();
+    return normalized !== '/' && normalized !== '/admin/';
+  }
+
+  return false;
+}
+
 export function getCurrentSubUrl(): string {
   const siteParam = getQueryParam('site');
   if (siteParam) {

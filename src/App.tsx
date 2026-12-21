@@ -13,6 +13,7 @@ import {
   editTransaction, 
   setScriptUrl, 
   getCurrentSubUrl, 
+  hasExplicitBranchRoute,
   getCurrentTenant,
   getMockTransactions,
   fetchTenantsFromSupabase,
@@ -56,7 +57,7 @@ function App() {
   const [isLoading, setIsLoading] = useState(false);
   const [activeTab, setActiveTab] = useState<'dashboard' | 'ledger' | 'patti'>('dashboard');
   const [pattiInitialTxIds, setPattiInitialTxIds] = useState<string[]>([]);
-  const [isAdminView, setIsAdminView] = useState<boolean>(false);
+  const [isAdminView, setIsAdminView] = useState<boolean>(() => !hasExplicitBranchRoute());
   const [isDbModalOpen, setIsDbModalOpen] = useState<boolean>(false);
   const [isLogoutModalOpen, setIsLogoutModalOpen] = useState<boolean>(false);
 
@@ -130,10 +131,10 @@ function App() {
       }, 4000);
     }
 
-    // Check if current path/sub-url is /admin/
+    // Open Master Admin when launched at the root URL or /admin/
     const initialSubUrl = getCurrentSubUrl();
     setActiveSubUrl(initialSubUrl);
-    if (initialSubUrl === '/admin/') {
+    if (initialSubUrl === '/admin/' || !hasExplicitBranchRoute()) {
       setIsAdminView(true);
     }
     
@@ -143,7 +144,7 @@ function App() {
     const handleLocationChange = () => {
       const nextSubUrl = getCurrentSubUrl();
       setActiveSubUrl(nextSubUrl);
-      if (nextSubUrl === '/admin/') {
+      if (nextSubUrl === '/admin/' || !hasExplicitBranchRoute()) {
         setIsAdminView(true);
       } else {
         setIsAdminView(false);
@@ -171,7 +172,7 @@ function App() {
 
   // Real-time DB -> Application sync via Supabase Realtime + visibility/focus/online + lightweight background fallback
   useEffect(() => {
-    if (!isSupabaseEnabled() || activeSubUrl === '/admin/') {
+    if (!isSupabaseEnabled() || isAdminView || activeSubUrl === '/admin/') {
       return;
     }
 
@@ -268,7 +269,7 @@ function App() {
       document.removeEventListener('visibilitychange', triggerCatchupSync);
       void supabase.removeChannel(channel);
     };
-  }, [activeSubUrl, loadData]);
+  }, [activeSubUrl, isAdminView, loadData]);
 
   const handleLogin = (role: 'Owner' | 'Sub-User', name?: string) => {
     setUserRole(role);
