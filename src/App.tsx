@@ -62,6 +62,15 @@ function App() {
 
   const [toast, setToast] = useState<{ message: string; type: 'success' | 'error' | 'info' } | null>(null);
 
+  // Auto-dismiss every toast message after 15 seconds (resets timer on consecutive messages)
+  useEffect(() => {
+    if (!toast) return;
+    const timer = window.setTimeout(() => {
+      setToast(null);
+    }, 15000);
+    return () => window.clearTimeout(timer);
+  }, [toast]);
+
   const inFlightLoadRef = useRef<Promise<void> | null>(null);
   const lastMutationAtRef = useRef<number>(0);
   const lastBackgroundSyncRef = useRef<number>(0);
@@ -123,11 +132,6 @@ function App() {
       // Clear query params to clean address bar
       const newUrl = window.location.pathname + window.location.hash;
       window.history.replaceState({}, document.title, newUrl);
-      
-      // Auto-hide toast after 4 seconds
-      setTimeout(() => {
-        setToast(null);
-      }, 4000);
     }
 
     // Check if current path/sub-url is /admin/
@@ -580,30 +584,8 @@ function App() {
         <div className={`${activeTab === 'ledger' ? 'max-w-full' : 'max-w-7xl'} mx-auto px-3 sm:px-6 lg:px-8 py-2.5 sm:py-3 flex items-center justify-between gap-3`}>
           {/* Logo Brand */}
           <div className="flex items-center gap-2 sm:gap-3 shrink-0">
-            <div className="h-8 w-8 sm:h-9 sm:w-9 rounded-xl bg-red-600 flex items-center justify-center text-white shadow-md shadow-red-600/20">
-              <span className="relative inline-block w-5 h-5 sm:w-5.5 sm:h-5.5 shrink-0">
-                <style dangerouslySetInnerHTML={{__html: `
-                  @keyframes header-chilli-wiggle {
-                    0%, 100% { transform: rotate(0deg); }
-                    25% { transform: rotate(-8deg); }
-                    75% { transform: rotate(8deg); }
-                  }
-                  .header-chilli {
-                    animation: header-chilli-wiggle 1.8s ease-in-out infinite;
-                    transform-origin: center bottom;
-                  }
-                `}} />
-                <svg 
-                  xmlns="http://www.w3.org/2000/svg" 
-                  viewBox="0 0 32 32" 
-                  className="w-5 h-5 sm:w-5.5 sm:h-5.5 header-chilli"
-                  fill="none"
-                >
-                  <path d="M15 4 C14 2, 18 1, 17 4 C17 5, 18 6, 16 7 C14.5 7.5, 13.5 6, 13.5 5 C13.5 4, 14.5 4.5, 15 4 Z" fill="#22c55e" />
-                  <path d="M16 7 C21 11, 23 17, 21 22 C19 26, 15 29, 11 30 C10 30.2, 9.5 29.5, 10 29 C13 26, 16 22, 16.5 17 C17 12, 15.5 8.5, 16 7 Z" fill="#ef4444" />
-                  <path d="M17.2 8.5 C20.2 12, 21.2 16.5, 19.8 20.5 C19 22.8, 17.5 24.8, 15.8 26.2 C15.5 26.4, 15.2 26.1, 15.3 25.8 C16.8 23.5, 18.2 20, 18.2 16.5 C18.2 13, 17.2 10, 17.2 8.5 Z" fill="#f87171" opacity="0.6" />
-                </svg>
-              </span>
+            <div className="h-8 w-8 sm:h-9 sm:w-9 rounded-xl bg-black flex items-center justify-center overflow-hidden shadow-md shadow-red-600/20 shrink-0">
+              <img src="./app-logo-192.png" alt="App logo" className="h-full w-full object-cover" />
             </div>
             <div>
               <div className="flex items-center gap-1.5">
@@ -719,7 +701,6 @@ function App() {
             onConsumeInitialTxIds={() => setPattiInitialTxIds([])}
             onNotify={(message, type) => {
               setToast({ message, type });
-              setTimeout(() => setToast(null), 3500);
             }}
           />
         )}

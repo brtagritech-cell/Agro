@@ -9,32 +9,6 @@ interface LoginScreenProps {
   onEnterAdmin: () => void;
 }
 
-const ChilliLogo: React.FC<{ className?: string }> = ({ className = "h-8 w-8" }) => (
-  <span className="relative inline-block shrink-0">
-    <style dangerouslySetInnerHTML={{__html: `
-      @keyframes logo-wiggle {
-        0%, 100% { transform: rotate(0deg); }
-        25% { transform: rotate(-8deg); }
-        75% { transform: rotate(8deg); }
-      }
-      .logo-chilli {
-        animation: logo-wiggle 1.8s ease-in-out infinite;
-        transform-origin: center bottom;
-      }
-    `}} />
-    <svg 
-      xmlns="http://www.w3.org/2000/svg" 
-      viewBox="0 0 32 32" 
-      className={`${className} logo-chilli`}
-      fill="none"
-    >
-      <path d="M15 4 C14 2, 18 1, 17 4 C17 5, 18 6, 16 7 C14.5 7.5, 13.5 6, 13.5 5 C13.5 4, 14.5 4.5, 15 4 Z" fill="#22c55e" />
-      <path d="M16 7 C21 11, 23 17, 21 22 C19 26, 15 29, 11 30 C10 30.2, 9.5 29.5, 10 29 C13 26, 16 22, 16.5 17 C17 12, 15.5 8.5, 16 7 Z" fill="#ef4444" />
-      <path d="M17.2 8.5 C20.2 12, 21.2 16.5, 19.8 20.5 C19 22.8, 17.5 24.8, 15.8 26.2 C15.5 26.4, 15.2 26.1, 15.3 25.8 C16.8 23.5, 18.2 20, 18.2 16.5 C18.2 13, 17.2 10, 17.2 8.5 Z" fill="#f87171" opacity="0.6" />
-    </svg>
-  </span>
-);
-
 export const LoginScreen: React.FC<LoginScreenProps> = ({ onLoginSuccess, onEnterAdmin }) => {
   const currentTenant = getCurrentTenant();
   const currentSubUrl = getCurrentSubUrl();
@@ -118,8 +92,8 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onLoginSuccess, onEnte
         
         {/* Brand Header */}
         <div className="flex flex-col items-center mb-5 sm:mb-6 text-center">
-          <div className="h-12 w-12 sm:h-14 sm:w-14 rounded-2xl bg-red-600 flex items-center justify-center text-white shadow-lg shadow-red-600/30 mb-2.5 sm:mb-3 animate-fade-in">
-            <ChilliLogo className="h-7 w-7 sm:h-8 sm:w-8" />
+          <div className="h-16 w-16 sm:h-20 sm:w-20 rounded-2xl bg-black flex items-center justify-center overflow-hidden shadow-lg shadow-red-600/20 border border-slate-900/10 mb-2.5 sm:mb-3 animate-fade-in">
+            <img src="./app-logo.png" alt="App logo" className="h-full w-full object-cover" />
           </div>
           <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-slate-800">AgroSync</h1>
           {currentTenant?.companyName && (

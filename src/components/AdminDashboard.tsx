@@ -58,6 +58,14 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onExitAdmin }) =
   const [deleteConfirmTarget, setDeleteConfirmTarget] = useState<TenantConfig | null>(null);
   const [deleteFeedback, setDeleteFeedback] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
 
+  useEffect(() => {
+    if (!deleteFeedback) return;
+    const timer = window.setTimeout(() => {
+      setDeleteFeedback(null);
+    }, 15000);
+    return () => window.clearTimeout(timer);
+  }, [deleteFeedback]);
+
   // Form fields
   const [companyName, setCompanyName] = useState('');
   const [subUrl, setSubUrl] = useState('');
@@ -545,7 +553,6 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onExitAdmin }) =
         setTenants(prev => prev.filter(t => normalizeSubUrl(t.subUrl).toLowerCase() !== normalizeSubUrl(targetUrl).toLowerCase()));
         setDeleteFeedback({ type: 'success', message: res.message });
         setDeleteConfirmTarget(null);
-        setTimeout(() => setDeleteFeedback(null), 6000);
       } else {
         setDeleteFeedback({ type: 'error', message: res.message });
       }
