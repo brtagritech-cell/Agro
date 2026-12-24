@@ -1,5 +1,6 @@
 import React, { useState, useRef } from 'react';
 import { createPortal } from 'react-dom';
+import { triggerPrint } from '../utils/printUtils';
 import {
   X,
   Scale,
@@ -126,17 +127,17 @@ export const ViewWeightDetailsModal: React.FC<ViewWeightDetailsModalProps> = ({
   const effectiveWeightImage = transaction.weightImage || lazyWeightImage;
 
   const handlePrint = () => {
-    window.print();
+    triggerPrint(`Weight-Slip-${transaction.transactionId || 'Lot'}`);
   };
 
   React.useEffect(() => {
     if (autoPrint && allowPrint) {
       const timer = setTimeout(() => {
-        window.print();
+        triggerPrint(`Weight-Slip-${transaction.transactionId || 'Lot'}`);
       }, 150);
       return () => clearTimeout(timer);
     }
-  }, [autoPrint, allowPrint]);
+  }, [autoPrint, allowPrint, transaction.transactionId]);
 
   // Prevent background body scrolling while modal is open
   React.useEffect(() => {

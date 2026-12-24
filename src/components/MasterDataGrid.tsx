@@ -1,5 +1,6 @@
 import React, { useState, useMemo, useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
+import { triggerPrint } from '../utils/printUtils';
 import { 
   Search, 
   Filter, 
@@ -145,8 +146,9 @@ export const MasterDataGrid: React.FC<MasterDataGridProps> = ({
     setIsPrintingSelectedWeights(false);
     setIsPrintingLedger(true);
     setTimeout(() => {
-      window.print();
-      setIsPrintingLedger(false);
+      triggerPrint('Master-Ledger', () => {
+        setIsPrintingLedger(false);
+      });
     }, 150);
   };
 
@@ -379,13 +381,9 @@ export const MasterDataGrid: React.FC<MasterDataGridProps> = ({
     setIsPrintingLedger(false);
     setIsPrintingSelectedWeights(true);
     setTimeout(() => {
-      const cleanup = () => {
+      triggerPrint('Selected-Lots-Weights', () => {
         setIsPrintingSelectedWeights(false);
-        window.removeEventListener('afterprint', cleanup);
-      };
-      window.addEventListener('afterprint', cleanup);
-      window.print();
-      setTimeout(cleanup, 3000);
+      });
     }, 150);
   };
 

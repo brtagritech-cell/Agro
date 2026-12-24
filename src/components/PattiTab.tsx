@@ -1,4 +1,5 @@
 import React, { useState, useMemo, useEffect } from 'react';
+import { triggerPrint } from '../utils/printUtils';
 import {
   FileSpreadsheet,
   Plus,
@@ -461,8 +462,9 @@ export const PattiTab: React.FC<PattiTabProps> = ({
     }
     setIsPrinting(true);
     setTimeout(() => {
-      window.print();
-      setIsPrinting(false);
+      triggerPrint(`Patti-${pattiDate || 'Bill'}`, () => {
+        setIsPrinting(false);
+      });
     }, 120);
   };
 
@@ -470,8 +472,9 @@ export const PattiTab: React.FC<PattiTabProps> = ({
     handleLoadSavedPatti(patti);
     setIsPrinting(true);
     setTimeout(() => {
-      window.print();
-      setIsPrinting(false);
+      triggerPrint(`Patti-${patti.id || 'Bill'}`, () => {
+        setIsPrinting(false);
+      });
     }, 150);
   };
 
