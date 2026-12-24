@@ -102,6 +102,14 @@ export const SubUserDashboard: React.FC<SubUserDashboardProps> = ({
   // Submit states
   const [isSaving, setIsSaving] = useState(false);
   const [feedback, setFeedback] = useState<{ success: boolean; message: string } | null>(null);
+
+  useEffect(() => {
+    if (!feedback) return;
+    const timer = window.setTimeout(() => {
+      setFeedback(null);
+    }, 5000);
+    return () => window.clearTimeout(timer);
+  }, [feedback]);
   
   // Ref for scrollable bag weights list container
   const listRef = useRef<HTMLDivElement>(null);

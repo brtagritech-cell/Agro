@@ -98,6 +98,14 @@ export const ViewWeightDetailsModal: React.FC<ViewWeightDetailsModalProps> = ({
   const [isDeleteConfirmOpen, setIsDeleteConfirmOpen] = useState(false);
   const [isDeletingWeights, setIsDeletingWeights] = useState(false);
   const [actionFeedback, setActionFeedback] = useState<{ success: boolean; message: string } | null>(null);
+
+  React.useEffect(() => {
+    if (!actionFeedback) return;
+    const timer = window.setTimeout(() => {
+      setActionFeedback(null);
+    }, 5000);
+    return () => window.clearTimeout(timer);
+  }, [actionFeedback]);
   const editGridRef = useRef<HTMLDivElement>(null);
 
   React.useEffect(() => {

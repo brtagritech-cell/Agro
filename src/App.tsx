@@ -62,12 +62,12 @@ function App() {
 
   const [toast, setToast] = useState<{ message: string; type: 'success' | 'error' | 'info' } | null>(null);
 
-  // Auto-dismiss every toast message after 15 seconds (resets timer on consecutive messages)
+  // Auto-dismiss every toast message after 5 seconds (resets timer on consecutive messages)
   useEffect(() => {
     if (!toast) return;
     const timer = window.setTimeout(() => {
       setToast(null);
-    }, 15000);
+    }, 5000);
     return () => window.clearTimeout(timer);
   }, [toast]);
 

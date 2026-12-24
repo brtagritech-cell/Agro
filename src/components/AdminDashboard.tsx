@@ -62,7 +62,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ onExitAdmin }) =
     if (!deleteFeedback) return;
     const timer = window.setTimeout(() => {
       setDeleteFeedback(null);
-    }, 15000);
+    }, 5000);
     return () => window.clearTimeout(timer);
   }, [deleteFeedback]);
 
